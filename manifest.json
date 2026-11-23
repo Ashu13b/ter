@@ -3,12 +3,12 @@
     "version": "1.5",
     "description": "Termux Custom Environment",
     "command_groups": {
-        "SYSTEM": ["re", "up", "cls", "ter (info|doctor|diagnose|install-ai|update|sync|snapshot|wizard|theme|shortcut|perms|account)"],
-        "NAV": ["..", "...", "cd (ws|dl)", "path"],
-        "NETWORK": ["scan (net|sniff)", "adbcon", "dvop (on|off|toggle|status)", "myip", "mylan", "mydata", "mypub", "rsyn (up|down)"],
-        "ADB": ["adb-sysinfo", "adb-audit", "adb-manage", "adb-apk", "adb-logcat", "adb-screengrab"],
+        "SYSTEM": ["re", "up", "cls", "ter (info|doctor|diagnose|install-ai|fix-dns|update|snapshot|wizard|theme|toggle|tmux|shortcut|perms|account)", "welcome", "unstuck", "fix-termux"],
+        "NAV": ["..", "...", "cd (ws|dl)", "ls", "ll", "path"],
+        "NETWORK": ["scan (net|sniff|vuln)", "adbcon", "dvop (on|off|toggle|status)", "myip", "mylan", "mydata", "mypub", "rsyn (up|down)"],
+        "ADB": ["adb-sysinfo", "adb-audit", "adb-manage", "adb-apk", "adb-logcat", "adb-screengrab", "app (install|audit|freeze|unfreeze|list|export|open)", "setabout"],
         "STABILITY": ["optimize (status|fix|run|list|log)"],
-        "REGISTRY": ["apps list", "alm (alias manager)", "tabname"],
-        "AI / AUTH": ["agy-account (list|switch|next|save|sync)", "airlink (web|qr|open)", "qr", "url-heal", "auth-code", "codext", "opencode"]
+        "REGISTRY": ["apps list", "alm (list|add|edit|reload)", "tabname"],
+        "AI / AUTH": ["agy (account)", "agy-account (list|switch|next|save|sync)", "airlink (web|qr|open)", "qr", "url-heal", "auth-code", "codext", "opencode"]
     }
 }

@@ -12,6 +12,17 @@ if [ ! -f "$oc_bin" ]; then
 fi
 
 if [ ! -f "$oc_bin" ]; then
+    # Search PATH for a real binary, skipping this launcher.
+    self=$(readlink -f "$0")
+    while IFS= read -r candidate; do
+        if [ "$(readlink -f "$candidate")" != "$self" ] && [ "$candidate" != "${PREFIX:-/data/data/com.termux/files/usr}/bin/opencode" ]; then
+            oc_bin="$candidate"
+            break
+        fi
+    done < <(type -ap opencode 2>/dev/null)
+fi
+
+if [ ! -f "$oc_bin" ]; then
     echo "opencode: binary not found ($oc_bin)." >&2
     exit 1
 fi

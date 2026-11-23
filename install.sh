@@ -653,7 +653,6 @@ if [ -f "$REPO_DIR/user/airlink.py" ]; then
     for link_name in url-heal qr auth-code; do
         ln -sf "$HOME/.local/bin/airlink" "$HOME/.local/bin/$link_name"
     done
-    rm -f "$HOME/.local/bin/remurl"
     success "airlink (and url-heal, qr, auth-code) deployed to ~/.local/bin/"
 fi
 

@@ -2,13 +2,7 @@
 # Wraps agy-account.py to manage multiple Antigravity sessions/tokens.
 
 agy-account() {
-    local script="$HOME/.shell.d/user/agy-account.py"
-    [ -f "$script" ] || script="${TER_REPO_DIR:-$HOME/ter}/user/agy-account.py"
-    if [ ! -f "$script" ]; then
-        echo "agy-account: script not found ($script)" >&2
-        return 1
-    fi
-    python3 "$script" "$@"
+    _ter_py agy-account.py "$@"
 }
 
 # Subcommand interceptor: 'agy account ...' routes to agy-account
@@ -20,11 +14,6 @@ agy() {
         command agy "$@"
     fi
 }
-
-# Handy shortcuts
-alias agy-ac='agy-account'
-alias agy-next='agy-account next'
-alias agy-ls='agy-account list'
 
 # Shell completions (Bash & Zsh)
 if [ -n "${BASH_VERSION:-}" ]; then

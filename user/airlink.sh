@@ -4,42 +4,22 @@
 # extracts authorization codes seamlessly.
 
 airlink() {
-    local script="$HOME/.shell.d/user/airlink.py"
-    if [ ! -f "$script" ]; then
-        script="$HOME/ter/user/airlink.py"
-    fi
-    if [ ! -f "$script" ]; then
-        echo "airlink: core script not found." >&2
-        return 1
-    fi
-    python3 "$script" "$@"
+    _ter_py airlink.py "$@"
 }
 
 # Standalone Link Healer
 url-heal() {
-    local script="$HOME/.shell.d/user/airlink.py"
-    if [ ! -f "$script" ]; then
-        script="$HOME/ter/user/airlink.py"
-    fi
-    python3 "$script" heal "$@"
+    _ter_py airlink.py heal "$@"
 }
 
 # Standalone Terminal QR Generator
 qr() {
-    local script="$HOME/.shell.d/user/airlink.py"
-    if [ ! -f "$script" ]; then
-        script="$HOME/ter/user/airlink.py"
-    fi
-    python3 "$script" qr "$@"
+    _ter_py airlink.py qr "$@"
 }
 
 # Standalone Auth Code Extractor
 auth-code() {
-    local script="$HOME/.shell.d/user/airlink.py"
-    if [ ! -f "$script" ]; then
-        script="$HOME/ter/user/airlink.py"
-    fi
-    python3 "$script" code "$@"
+    _ter_py airlink.py code "$@"
 }
 
 # Shell completions for Bash & Zsh

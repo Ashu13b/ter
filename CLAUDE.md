@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this repo is
 
-TER is a Termux shell environment (v1.4) for a single mobile device (OnePlus 13R, Zsh primary / Bash fallback). It is a *configuration* repo, not an application. Edits in `~/ter/` are deployed by copying files into the runtime directory `~/.shell.d/`.
+TER is a Termux shell environment (v1.5) for a single mobile device (OnePlus 13R, Zsh primary / Bash fallback). It is a *configuration* repo, not an application. Edits in `~/ter/` are deployed by copying files into the runtime directory `~/.shell.d/`.
 
 ## Core workflow
 
@@ -57,7 +57,8 @@ Third-party projects register under `~/.shell.d/apps/<name>/` with a `manifest.j
 
 ## Conventions worth knowing
 
+- `manifest.json` is the single command list, rendered by `welcome` and `ter help`. `smoke.sh` fails when a new command is not listed there. The voice assistant runs `<command> -h` for every entry when refreshing its registry, so listed commands must handle `-h` without side effects.
 - No build step or linter. "Correct" = `smoke.sh` passes, the code sources cleanly in a fresh Bash and Zsh shell, and the documented command works.
-- Python utilities (`optimize.py`, `adb-*.py`, `make_motd.py`) are invoked from shell wrappers; they target the system `python3` available in Termux.
+- Python utilities (`optimize.py`, `adb-*.py`, `make_motd.py`) are invoked from shell wrappers, usually through `_ter_py` in `core/01-config.sh`; they target the system `python3` available in Termux.
 - When tmux is set up, `~/.tmux.conf` is a symlink to the per-user `~/.config/ter/tmux.conf`. Editing `tmux.conf.template` only affects newly seeded installs and does not change an existing live config; `ter theme` rewrites the symlink's target.
-- See `DEVELOPMENT.md` for version history and `docs/cli_manual.md` for the full user-facing command reference.
+- See `CHANGELOG.md` for version history and `docs/cli_manual.md` for the full user-facing command reference.

@@ -8,7 +8,7 @@ TER is a Termux shell-environment config repo (Zsh primary, Bash fallback). This
 - Verify: `bash smoke.sh` — the only automated check. It runs `bash -n` on every `.sh`, `py_compile` on every `.py`, an isolated install/upgrade/rollback test, and sources all modules in clean Bash **and** Zsh checking that expected commands exist. Run it after any module change.
 - Commit gate: `install.sh` installs a `.git/hooks/pre-commit` that runs `smoke.sh` and rejects the commit on failure. The hook is untracked — a fresh clone has no gate until `install.sh` runs.
 - Deploy: `bash install.sh` (copies `core/ network/ user/ docs/` to `~/.shell.d/`, deploys `termux.properties`, links the tmux config (autostart stays off until `ter tmux enable`), regenerates `motd`, appends the guarded loader to both `~/.bashrc` and `~/.zshrc`). Then test in a **new terminal session**: the loader is guarded per shell PID (`TER_LOADED_PID`), so `re` re-sources the rc files but does **not** re-run the modules in the current shell.
-- `ter doctor` checks repo-vs-runtime drift; `ter sync` copies runtime changes back into the repo — review the diff it produces before committing. `.terignore` controls what doctor/sync skip.
+- `ter doctor` checks repo-vs-runtime drift. `.terignore` controls what it skips.
 - No build step, linter, or test framework beyond `smoke.sh`.
 
 ## Loader contract (easy to get wrong)
@@ -33,4 +33,4 @@ The loader sources every `*.sh` (maxdepth 1, lexical order) in `~/.shell.d/core/
 
 ## References
 
-`CLAUDE.md` has a deeper architecture map (entry points, files written outside the repo); `docs/cli_manual.md` is the user-facing command reference; `DEVELOPMENT.md` holds version history.
+`CLAUDE.md` has a deeper architecture map (entry points, files written outside the repo); `docs/cli_manual.md` is the user-facing command reference; `CHANGELOG.md` holds version history.

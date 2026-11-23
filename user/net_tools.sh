@@ -1,13 +1,14 @@
 # ── Network Address + Sync Tools ──
-_ter_mynet() {
-    local script="$HOME/.shell.d/user/mynet.py"
-    [ -f "$script" ] || script="${TER_REPO_DIR:-$HOME/ter}/user/mynet.py"
-    python3 "$script" "$@"
+myip() { _ter_py mynet.py all; }
+mylan() { _ter_py mynet.py lan; }
+mydata() { _ter_py mynet.py data; }
+mypub() {
+    if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
+        echo "Usage: mypub  Show this device's public IP"
+        return 0
+    fi
+    _ter_py mynet.py public
 }
-myip() { _ter_mynet all; }
-mylan() { _ter_mynet lan; }
-mydata() { _ter_mynet data; }
-mypub() { _ter_mynet public; }
 
 # rsyn: sync one folder pair between this phone and an SSH host.
 # Config is parsed as data: ~/.config/ter/rsyn.conf, or legacy ~/rsn.conf.

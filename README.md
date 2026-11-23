@@ -262,15 +262,28 @@ Walks through storage permission, git identity, SSH key, `gh auth login`, and sc
 **Day-to-day:**
 - `ter update` — pull and redeploy
 - `ter doctor` — check repo vs deployed drift, warn on unset secrets
-- `ter sync` — copy drifted runtime files back into the repo
 - `ter snapshot` — diagnostic device dump → `device.lock`
 - `ter info` — one-screen status
 
 **Optional installs (`extras/`):**
-- `bash ~/ter/extras/install-claude.sh` — Claude Code CLI via npm
+- `ter install-ai claude` — Claude Code CLI via npm
 - `bash ~/ter/extras/install-gcloud.sh` — gcloud inside proot-distro debian
 
 **Secrets:**
 `secrets.template` lists expected env-var names. Copy to `~/.config/ter/secrets.env` (auto-done by `ter wizard`), fill in values; `core/01-config.sh` sources it each shell. The live file is gitignored.
 
 Then reload your terminal or run `re`.
+
+---
+
+## 🗺️ Roadmap
+
+1. **`ter export|import`:** one-command migration to a new phone.
+2. **Battery and thermal intelligence in `optimize`:** throttling status, auto-drop WakeLock on low battery or high temperature, and charge-full notifications.
+3. **Permission-change watcher:** a scheduled `adb-audit -p` diff that alerts when an app gains camera, microphone, or location access.
+4. **Notification hooks for `optimize run`:** completion toasts for long background jobs.
+5. **Downloads organizer:** `tidy dl` to sort `/Download` by type or date and remove duplicates.
+6. **`scan` additions:** hotspot client list, quick speed test, and a port-forward helper.
+7. **`ter pkgs add <pkg>`:** install a package and record it in the right tier.
+8. **Auto theme rotation:** an opt-in flag that applies `ter theme next` once per session.
+9. **CI:** GitHub Actions running `bash smoke.sh`.

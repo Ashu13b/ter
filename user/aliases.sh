@@ -14,7 +14,15 @@ cd() {
 alias ..='cd ..'; alias ...='cd ../..'
 
 # ── Package Management ──
-alias up='pkg update && pkg upgrade -y'; alias re='unset TER_LOADED_PID; [ -n "$ZSH_VERSION" ] && source ~/.zshrc || source ~/.bashrc'
+unalias up 2>/dev/null
+up() {
+    if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
+        echo "Usage: up  Update the package index and upgrade all packages"
+        return 0
+    fi
+    pkg update && pkg upgrade -y
+}
+alias re='unset TER_LOADED_PID; [ -n "$ZSH_VERSION" ] && source ~/.zshrc || source ~/.bashrc'
 
 # ── Utility ──
 alias cls='clear'
@@ -28,7 +36,14 @@ get_lan_ip() {
 # (NEXUS commands like watch/portal are provided by ~/.shell.d/apps/nexus/aliases.sh)
 
 # ── Fix/Kill ──
-alias kill-all-bg='pkill -u $(id -u)'; alias fix-termux='termux-reload-settings && reset'
+unalias fix-termux 2>/dev/null
+fix-termux() {
+    if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
+        echo "Usage: fix-termux  Reload Termux settings and reset the terminal"
+        return 0
+    fi
+    termux-reload-settings && reset
+}
 # unstuck: clear leaked xterm mouse-tracking after a dead SSH/tailscale/vim
 # session leaves Termux echoing `65;39;38M`-style garbage on every touch.
 alias unstuck='printf "\e[?1000l\e[?1002l\e[?1003l\e[?1006l"'

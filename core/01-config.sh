@@ -1,14 +1,10 @@
-export TER_VERSION="1.4"
-export TNL_REMOTE="ubu"; export TNL_DEF_FSERVER_PORT="6000"
-export NET_CHECK_TARGET="8.8.8.8"; export NET_CHECK_PORT="80"
+export TER_VERSION="1.5"
+export TNL_REMOTE="ubu"
 
 # Shell Identity
 export MY_NAME="Ashish Yadav"
 [ -n "${ZSH_VERSION:-}" ] && export CURRENT_SHELL="zsh"
 [ -n "${BASH_VERSION:-}" ] && export CURRENT_SHELL="bash"
-
-# Protected Ports
-export TNL_PROTECTED_PORTS="22 8022 443"
 
 # Termux DNS resolver + Google API hosts healing (and the stale-IP refresh) lives
 # in core/net_heal.sh, which the loader sources right after this module and which
@@ -40,6 +36,18 @@ _ter_load_startup_config() {
     export TMUX_AUTOSTART WELCOME_DASHBOARD OPTIMIZE_STATUS
 }
 _ter_load_startup_config
+
+# Run a TER Python tool: deployed copy first, then the source checkout.
+_ter_py() {
+    local name="$1" script="$HOME/.shell.d/user/$1"
+    shift
+    [ -f "$script" ] || script="${TER_REPO_DIR:-$HOME/ter}/user/$name"
+    if [ ! -f "$script" ]; then
+        echo "ter: tool not found: $name" >&2
+        return 1
+    fi
+    python3 "$script" "$@"
+}
 
 # Secrets — load env vars from ~/.config/ter/secrets.env if present.
 # Template lives at ~/ter/secrets.template (copy + fill, never commit values).

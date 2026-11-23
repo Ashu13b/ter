@@ -84,5 +84,4 @@ opencl-vendor-driver # media-ml: lets clinfo and llama-cpp find the GPU driver
 #     pkg install google-cloud-cli
 #   or use the official curl-based installer (lives outside this list).
 # - AI agents: `--with ai` runs extras/install-ai-agents.sh.
-# - Anthropic API key, Google service account JSON, etc.: managed by
-#   `ter secrets` (planned) rather than tracked here.
+# - API keys and credentials: copy secrets.template via `ter wizard`.

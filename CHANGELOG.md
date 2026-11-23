@@ -1,11 +1,25 @@
 # Changelog
 
-All notable changes to TER are documented here. Older history lives in
-`DEVELOPMENT.md` for context (recent v1.0→v1.1→v1.2 walkthrough).
+All notable changes to TER are documented here.
 
 ## [Unreleased]
 
+### Removed
+- `ter sync`, `user/opencode.sh` (use the installed `opencode` launcher),
+  `extras/install-claude.sh` (use `ter install-ai claude`), `.context.md`,
+  `DEVELOPMENT.md`, unused config variables, `style_link`, and the `agy-ac`,
+  `agy-ls`, `agy-next`, and `kill-all-bg` aliases.
+
+### Fixed
+- `alm add` and `alm edit` now use `~/.config/ter/aliases.local.sh`, so aliases
+  survive reinstalls.
+- `optimize` and `app audit` no longer use the undefined `TER_REPO` variable.
+- `TER_VERSION` now matches the manifest.
+
 ### Changed
+- `manifest.json` is the single command list for `welcome` and `ter help`.
+- `welcome` now shows the login banner with live status and commands.
+  `ter toggle banner` controls the login banner.
 - `myip`, `mylan`, `mydata`, `mypub`, and `rsyn` are now TER core commands
   (`user/net_tools.sh`, `user/mynet.py`), with no third-party Python modules.
 - **Package tiers**: `packages.txt` is now Tier 1 (every TER-made command ships

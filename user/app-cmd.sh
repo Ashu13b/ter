@@ -32,9 +32,7 @@ app() {
 
     case "$sub" in
         audit|analyze|scan)
-            local script="$HOME/.shell.d/user/apk-audit.py"
-            [ -f "$script" ] || script="${TER_REPO:-$HOME/ter}/user/apk-audit.py"
-            python3 "$script" "$@"
+            _ter_py apk-audit.py "$@"
             ;;
         install|in|i)
             adb-apk "$@"
@@ -45,7 +43,7 @@ app() {
                 echo "Usage: app freeze <package_name>"
                 return 1
             fi
-            python3 "$HOME/.shell.d/user/adb-manage.py" -f "$@"
+            _ter_py adb-manage.py -f "$@"
             ;;
         unfreeze|ufz|enable)
             if [ -z "$1" ]; then
@@ -53,7 +51,7 @@ app() {
                 echo "Usage: app unfreeze <package_name>"
                 return 1
             fi
-            python3 "$HOME/.shell.d/user/adb-manage.py" -u "$@"
+            _ter_py adb-manage.py -u "$@"
             ;;
         list|ls)
             local dev; dev=$(_get_adb_device 2>/dev/null)
@@ -77,7 +75,7 @@ app() {
                 echo "Usage: app export <package_name>"
                 return 1
             fi
-            python3 "$HOME/.shell.d/user/adb-manage.py" -e "$@"
+            _ter_py adb-manage.py -e "$@"
             ;;
         open|launch|start)
             if [ -z "$1" ]; then

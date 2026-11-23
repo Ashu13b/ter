@@ -124,7 +124,7 @@ adb-screengrab() {
 # ── 3. Consolidated App Manager & Optimizer ──
 adb-manage() {
     if [[ "$1" == "-h" ]] || [[ "$1" == "--help" ]]; then
-        python3 "$HOME/.shell.d/user/adb-manage.py" "$@"
+        _ter_py adb-manage.py "$@"
         return 0
     fi
 
@@ -133,7 +133,7 @@ adb-manage() {
         echo -e "${C_RED}❌ No active ADB device found. Run adbcon first.${C_RESET}"
         return 1
     fi
-    python3 "$HOME/.shell.d/user/adb-manage.py" "$@"
+    _ter_py adb-manage.py "$@"
 }
 
 # ── 5. System Logcat Streamer & Filter ──
@@ -200,7 +200,7 @@ adb-audit() {
             ;;
     esac
 
-    python3 "$HOME/.shell.d/user/adb-audit.py" "$key"
+    _ter_py adb-audit.py "$key"
 }
 
 # ── Developer Options quick-toggle (`dvop`) ──
@@ -532,6 +532,10 @@ adb-apk() {
 
 # ── 8. Open Device Info / About Phone Settings (No ADB Required) ──
 setabout() {
+    if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
+        echo "Usage: setabout  Open the About Device settings screen"
+        return 0
+    fi
     # Check if we are running in an interactive terminal session (foreground)
     if [ -t 0 ] || [[ $- == *i* ]]; then
         echo -e "🚀 \e[1;36mOpening About Device settings natively...\e[0m"

@@ -225,11 +225,10 @@ EOF
         echo -e "\033[1;33m  TER COMMANDS\033[0m"
         echo "  ter           Settings panel"
         echo "  ter wizard    First-run setup (git, ssh, gh, secrets)"
-        echo "  ter toggle    tmux|welcome|status"
+        echo "  ter toggle    tmux|banner|status"
         echo "  ter tmux      Set up optional tmux tabs (enable | disable)"
         echo "  ter theme     Switch eye-preserving themes ('ter theme next' rotates)"
         echo "  ter doctor    Check repo vs deployed drift & runtime health (or diagnose)"
-        echo "  ter sync      Copy drifted runtime files back to repo"
         echo "  ter update    git pull + redeploy"
         echo "  ter snapshot  Diagnose pkg/storage state → device.lock"
         echo "  ter info      One-screen status (version, drift, pkgs)"
@@ -237,19 +236,10 @@ EOF
         echo "  ter perms     Grant Android/ColorOS permissions for foreground shortcuts"
         echo "  ter account   Antigravity CLI account switcher & rotator (or agy-account)"
         echo "  ter install-ai Install clean AI agent suite (agy, codex, opencode, claude)"
-        echo "  re            Reload shell"
-        echo "  tabname       Rename tab"
-        echo "  optimize      BG stability & RAM purge"
-        echo "  adbcon        ADB connect"
-        echo "  app           App manager & APK sideloader"
-        echo "  dvop          Developer Options Toggle"
-        echo "  scan          Network scan"
-        echo "  airlink       Cross-device auth bridge & mobile gateway (airlink agy)"
-        echo "  qr            Universal terminal ASCII QR generator (auto-heals links)"
-        echo "  url-heal      Repair soft-wrapped, newline-split, or WhatsApp URLs"
-        echo "  auth-code     Extract Google OAuth authorization code from redirect/text"
-        echo "  agy-account   Switch, save, rotate & sync Antigravity accounts"
-        echo "  apps          App registry"
+        echo "  ter fix-dns   Refresh DNS resolver and pinned Google API hosts"
+        echo ""
+        echo -e "\033[1;33m  ALL COMMANDS\033[0m"
+        _ter_print_commands
         echo ""
         echo -e "\033[1;36m  📖 Full manual: cat ~/.shell.d/docs/cli_manual.md\033[0m"
         echo ""
@@ -333,7 +323,7 @@ EOF
                 if [ "$diffs" -eq 0 ]; then
                     echo -e "  \033[1;32m✓ clean — repo and runtime match.\033[0m"
                 else
-                    echo -e "\n  \033[1;33m$diffs difference(s) found.\033[0m Run 'ter sync' to review and import into repo, or 'bash ~/ter/install.sh' to redeploy."
+                    echo -e "\n  \033[1;33m$diffs difference(s) found.\033[0m Run 'bash ~/ter/install.sh' to redeploy."
                 fi
             elif [ "$diffs" -gt 0 ]; then
                 echo -e "\033[1;33m⚠ ter doctor:\033[0m $diffs repo↔runtime drift(s) — run \`ter doctor\` for detail."
@@ -462,137 +452,6 @@ EOF
         return
     fi
 
-    # Reverse drift: copy drifted runtime files back into the repo.
-    if [ "$1" = "sync" ]; then
-        local repo="${TER_REPO_DIR:-$HOME/ter}"
-        local live="$HOME/.shell.d"
-        local count=0 apply=0
-        [ "${2:-}" = "--yes" ] || [ "${2:-}" = "-y" ] && apply=1
-
-        echo -e "\n\033[1;36m  🔄 TER Sync — runtime → repo\033[0m"
-        local pending_from=()
-
-        for dir in core network user docs; do
-            [ -d "$live/$dir" ] || continue
-            while IFS= read -r -d "" f; do
-                rel="${f#$live/$dir/}"
-                _ter_is_ignored "$dir/$rel" && continue
-                src="$repo/$dir/$rel"
-                if [ ! -e "$src" ]; then
-                    pending_from+=("$f")
-                    echo "  [new script]  $dir/$rel"
-                    count=$((count+1))
-                elif ! cmp -s "$f" "$src"; then
-                    pending_from+=("$f")
-                    echo "  [updated]     $dir/$rel"
-                    count=$((count+1))
-                fi
-            done < <(find "$live/$dir" -type f -print0 2>/dev/null)
-        done
-
-        if [ "$count" -eq 0 ]; then
-            echo -e "  \033[1;32m✓ Everything in sync! No unignored custom scripts found.\033[0m\n"
-            return 0
-        fi
-
-        if [ "$apply" -eq 0 ]; then
-            echo ""
-            local confirm=""
-            read -p "  Sync these $count file(s) into your ~/ter git repo? [y/N]: " confirm
-            case "$confirm" in
-                y|Y|yes|YES) apply=1 ;;
-                *) echo -e "  \033[1;33mSync cancelled. No repo files changed.\033[0m\n"; return 0 ;;
-            esac
-        fi
-
-        local sync_lock="$HOME/.config/ter/sync.lock"
-        local lock_pid="" owner_pid
-        owner_pid=$(sh -c 'printf "%s\n" "$PPID"')
-        if ! mkdir "$sync_lock" 2>/dev/null; then
-            lock_pid=$(cat "$sync_lock/pid" 2>/dev/null || true)
-            if [[ "$lock_pid" =~ ^[0-9]+$ ]] && [ "$lock_pid" != "$owner_pid" ] \
-                && kill -0 "$lock_pid" 2>/dev/null; then
-                echo "  Another ter sync is running (pid $lock_pid)." >&2
-                return 1
-            fi
-            rm -f "$sync_lock/pid"
-            if ! rmdir "$sync_lock" 2>/dev/null || ! mkdir "$sync_lock"; then
-                echo "  Cannot acquire sync lock: $sync_lock" >&2
-                return 1
-            fi
-        fi
-        printf '%s\n' "$owner_pid" > "$sync_lock/pid"
-
-        # Isolate traps from the interactive shell. EXIT cleanup also releases
-        # the lock after Ctrl-C, termination, or an unexpected copy failure.
-        (
-            _ter_sync_cleanup() {
-                if [ "$(cat "$sync_lock/pid" 2>/dev/null || true)" = "$owner_pid" ]; then
-                    rm -f "$sync_lock/pid"
-                    rmdir "$sync_lock" 2>/dev/null || true
-                fi
-            }
-            trap _ter_sync_cleanup EXIT
-            trap 'exit 129' HUP
-            trap 'exit 130' INT
-            trap 'exit 143' TERM
-
-            local f src rel dest_dir dest_real expected_dir repo_real tmp failures=0
-            repo_real=$(cd -P "$repo" 2>/dev/null && pwd) || {
-                echo "  Cannot resolve repository root: $repo" >&2
-                exit 1
-            }
-            for f in "${pending_from[@]}"; do
-                rel="${f#$live/}"
-                src="$repo/$rel"
-                dest_dir=$(dirname "$src")
-
-                if [ -L "$src" ]; then
-                    echo "  ✗ refused symlink target  $rel" >&2
-                    failures=$((failures+1))
-                    continue
-                fi
-                if ! mkdir -p "$dest_dir"; then
-                    echo "  ✗ cannot create target directory  $dest_dir" >&2
-                    failures=$((failures+1))
-                    continue
-                fi
-                dest_real=$(cd -P "$dest_dir" 2>/dev/null && pwd) || dest_real=""
-                expected_dir="$repo_real/${rel%/*}"
-                if [ "$dest_real" != "$expected_dir" ]; then
-                    echo "  ✗ refused symlinked target directory  $rel" >&2
-                    failures=$((failures+1))
-                    continue
-                fi
-                src="$dest_real/${rel##*/}"
-                if [ -L "$src" ]; then
-                    echo "  ✗ refused symlink target  $rel" >&2
-                    failures=$((failures+1))
-                    continue
-                fi
-                tmp=$(mktemp "$dest_real/.ter-sync.XXXXXX") || {
-                    echo "  ✗ cannot stage  $rel" >&2
-                    failures=$((failures+1))
-                    continue
-                }
-                if cp -p "$f" "$tmp" && mv -f "$tmp" "$src"; then
-                    echo "  ✓ copied  $rel -> $src"
-                else
-                    rm -f "$tmp"
-                    echo "  ✗ failed  $rel" >&2
-                    failures=$((failures+1))
-                fi
-            done
-
-            if [ "$failures" -gt 0 ]; then
-                echo -e "  \033[1;31m✗ $failures of $count file(s) failed; successful files remain synced.\033[0m\n" >&2
-                exit 1
-            fi
-            echo -e "  \033[1;32m✓ $count file(s) synced with atomic file replacement to $repo.\033[0m\n"
-        )
-        return $?
-    fi
-
     # Diagnostic snapshot of the current device.
     if [ "$1" = "snapshot" ]; then
         local out="${TER_REPO_DIR:-$HOME/ter}/device.lock"
@@ -641,7 +500,7 @@ EOF
     # One-screen "where am I" status.
     if [ "$1" = "info" ]; then
         local repo="${TER_REPO_DIR:-$HOME/ter}"
-        local sha tag dirty drift theme banner
+        local sha tag dirty drift theme status_line
         sha=$(git -C "$repo" rev-parse --short HEAD 2>/dev/null || echo "?")
         tag=$(git -C "$repo" describe --tags --always 2>/dev/null || echo "$sha")
         git -C "$repo" diff --quiet 2>/dev/null && dirty="clean" || dirty="dirty"
@@ -656,7 +515,7 @@ EOF
             done < <(find "$repo/$d" -type f 2>/dev/null)
         done
         theme=$(_ter_current_theme)
-        banner=$([ "${OPTIMIZE_STATUS:-true}" = "true" ] && echo "on" || echo "off")
+        status_line=$([ "${OPTIMIZE_STATUS:-true}" = "true" ] && echo "on" || echo "off")
         local pkgs_missing="?"
         if [ -f "$repo/packages.txt" ] && command -v pkg >/dev/null 2>&1; then
             want=$(grep -vE '^\s*(#|$)' "$repo/packages.txt" | sort -u)
@@ -669,7 +528,7 @@ EOF
         echo -e "  \033[1;33mtheme\033[0m     ${theme:-default}"
         echo -e "  \033[1;33mdrift\033[0m     $drift file(s) differ from runtime"
         echo -e "  \033[1;33mpackages\033[0m  $pkgs_missing missing (vs packages.txt)"
-        echo -e "  \033[1;33mbanner\033[0m    $banner"
+        echo -e "  \033[1;33mstatus\033[0m    $status_line"
         echo -e "  \033[1;33mshell\033[0m     ${CURRENT_SHELL:-?}  pid=$$"
         echo -e "  \033[1;33mtmux\033[0m      ${TMUX:+attached}${TMUX:-detached}"
         # ADB + dvop visibility so lockout risk is obvious before running `dvop off`.
@@ -848,7 +707,7 @@ EOF
                     return 1
                 fi
                 ;;
-            welcome)
+            banner|welcome)
                 if [ "$WELCOME_DASHBOARD" = "true" ]; then 
                     sed -i 's/WELCOME_DASHBOARD=true/WELCOME_DASHBOARD=false/' "$conf"
                     touch "$HOME/.hushlogin"
@@ -861,7 +720,7 @@ EOF
                 if [ "$OPTIMIZE_STATUS" = "true" ]; then sed -i 's/OPTIMIZE_STATUS=true/OPTIMIZE_STATUS=false/' "$conf"; else sed -i 's/OPTIMIZE_STATUS=false/OPTIMIZE_STATUS=true/' "$conf"; fi
                 ;;
             *)
-                echo "Usage: ter toggle [tmux|welcome|status]"
+                echo "Usage: ter toggle [tmux|banner|status]"
                 return
                 ;;
         esac
@@ -1058,7 +917,7 @@ EOF
     local padded_theme=$(printf "%-30s" "  Theme: $theme_disp")
     
     echo -e "\033[1;35m│\033[0m  $t_state  [Tmux Tabs]      (ter toggle tmux)   \033[1;35m│\033[0m"
-    echo -e "\033[1;35m│\033[0m  $w_state  [Welcome Matrix] (ter toggle welcome)\033[1;35m│\033[0m"
+    echo -e "\033[1;35m│\033[0m  $w_state  [Login Banner]   (ter toggle banner) \033[1;35m│\033[0m"
     echo -e "\033[1;35m│\033[0m  $s_state  [Status Audit]   (ter toggle status) \033[1;35m│\033[0m"
     echo -e "\033[1;35m│\033[0m$padded_theme(ter theme)     \033[1;35m│\033[0m"
     echo -e "\033[1;35m└──────────────────────────────────────────────┘\033[0m\n"

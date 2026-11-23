@@ -4,7 +4,7 @@
 set -u
 
 REPO="$(cd "$(dirname "$0")" && pwd)"
-EXPECT="re cls scan adbcon optimize tabname apps ter dvop adb-apk codext app agy-account airlink url-heal qr auth-code opencode myip mylan mydata mypub rsyn"
+EXPECT="re cls scan adbcon optimize tabname apps ter dvop adb-apk codext app agy-account airlink url-heal qr auth-code myip mylan mydata mypub rsyn"
 FAIL=0
 SMOKE_OUTPUT=$(mktemp "${TMPDIR:-/tmp}/ter-smoke.XXXXXX") || exit 1
 trap 'rm -f "$SMOKE_OUTPUT"' EXIT
@@ -22,6 +22,33 @@ check_syntax() {
     for f in "$REPO"/make_motd.py "$REPO"/user/*.py; do
         python3 -m py_compile "$f" || fail "Python syntax: ${f#$REPO/}"
     done
+}
+
+check_command_list() {
+    if python3 - "$REPO" <<'PY'
+import glob, json, os, re, sys
+repo = sys.argv[1]
+internal = {"style_header", "alias_manager_add", "alias_manager_help", "alias_manager_list", "get_lan_ip", "get_state"}
+defined = set()
+for path in sum((glob.glob(os.path.join(repo, d, "*.sh")) for d in ("core", "network", "user")), []):
+    for line in open(path, errors="ignore"):
+        if line.lstrip().startswith("#"):
+            continue
+        defined.update(re.findall(r"^\s*(?:function\s+)?([a-zA-Z][\w-]*)\s*\(\)", line))
+        defined.update(re.findall(r"(?:^|;\s*)\s*alias\s+([^=\s]+)=", line))
+groups = json.load(open(os.path.join(repo, "manifest.json")))["command_groups"]
+listed = {entry.split()[0] for entries in groups.values() for entry in entries}
+missing = sorted(defined - listed - internal)
+unknown = sorted(listed - defined - {"opencode"})
+if missing or unknown:
+    print("    unlisted:", " ".join(missing), "| undefined:", " ".join(unknown))
+    sys.exit(1)
+PY
+    then
+        echo "  [ ok ] manifest lists every TER command"
+    else
+        fail "manifest lists every TER command"
+    fi
 }
 
 check_isolated_install() {
@@ -433,70 +460,6 @@ PY
         fi
     fi
     rm -rf "$adb_test_dir"
-}
-
-check_sync_paths() {
-    local test_home shell
-    test_home=$(mktemp -d "${TMPDIR:-/tmp}/ter-sync.XXXXXX") || { fail "could not create sync test directory"; return; }
-    mkdir -p "$test_home/.shell.d/user" "$test_home/repo/user"
-    printf '%s\n' 'colon payload' > "$test_home/.shell.d/user/name:part.sh"
-    printf '%s\n' 'unicode payload' > "$test_home/.shell.d/user/space ✓.sh"
-
-    for shell in bash zsh; do
-        command -v "$shell" >/dev/null 2>&1 || continue
-        rm -f "$test_home/repo/user/name:part.sh" "$test_home/repo/user/space ✓.sh"
-        if [ "$shell" = "bash" ]; then
-            HOME="$test_home" TER_REPO_DIR="$test_home/repo" TER_SOURCE="$REPO" \
-                bash --noprofile --norc -c 'source "$TER_SOURCE/user/ter_cmd.sh"; ter sync --yes >/dev/null'
-        else
-            HOME="$test_home" TER_REPO_DIR="$test_home/repo" TER_SOURCE="$REPO" \
-                zsh -f -c 'source "$TER_SOURCE/user/ter_cmd.sh"; ter sync --yes >/dev/null'
-        fi
-        if [ "$(< "$test_home/repo/user/name:part.sh")" != "colon payload" ] \
-            || [ "$(< "$test_home/repo/user/space ✓.sh")" != "unicode payload" ]; then
-            fail "atomic sync paths ($shell)"
-            rm -rf "$test_home"
-            return
-        fi
-    done
-
-    printf '%s\n' 'outside' > "$test_home/outside"
-    rm -f "$test_home/repo/user/name:part.sh"
-    ln -s "$test_home/outside" "$test_home/repo/user/name:part.sh"
-    printf '%s\n' 'changed' > "$test_home/.shell.d/user/name:part.sh"
-    if HOME="$test_home" TER_REPO_DIR="$test_home/repo" TER_SOURCE="$REPO" \
-        bash --noprofile --norc -c 'source "$TER_SOURCE/user/ter_cmd.sh"; ter sync --yes >/dev/null 2>&1' \
-        || [ "$(< "$test_home/outside")" != "outside" ]; then
-        fail "sync symlink refusal"
-        rm -rf "$test_home"
-        return
-    fi
-
-    rm -f "$test_home/repo/user/name:part.sh"
-    mv "$test_home/repo/user" "$test_home/repo/user.real"
-    mkdir "$test_home/outside-dir"
-    ln -s "$test_home/outside-dir" "$test_home/repo/user"
-    if HOME="$test_home" TER_REPO_DIR="$test_home/repo" TER_SOURCE="$REPO" \
-        bash --noprofile --norc -c 'source "$TER_SOURCE/user/ter_cmd.sh"; ter sync --yes >/dev/null 2>&1' \
-        || [ -e "$test_home/outside-dir/name:part.sh" ]; then
-        fail "sync parent symlink refusal"
-        rm -rf "$test_home"
-        return
-    fi
-    rm "$test_home/repo/user"
-    mv "$test_home/repo/user.real" "$test_home/repo/user"
-
-    mkdir "$test_home/.config/ter/sync.lock"
-    printf '%s\n' "$$" > "$test_home/.config/ter/sync.lock/pid"
-    if HOME="$test_home" TER_REPO_DIR="$test_home/repo" TER_SOURCE="$REPO" \
-        bash --noprofile --norc -c 'source "$TER_SOURCE/user/ter_cmd.sh"; ter sync --yes >/dev/null 2>&1'; then
-        fail "concurrent sync lock"
-        rm -rf "$test_home"
-        return
-    fi
-
-    echo "  [ ok ] atomic sync paths"
-    rm -rf "$test_home"
 }
 
 check_net_heal() {
@@ -954,7 +917,7 @@ print('OK')
 
 check_airlink() {
     local help_out
-    help_out=$(bash -c "source '$REPO/user/airlink.sh' && airlink -h" 2>/dev/null)
+    help_out=$(bash -c "source '$REPO/core/01-config.sh' && source '$REPO/user/airlink.sh' && airlink -h" 2>/dev/null)
     if ! echo "$help_out" | grep -q "AirLink: Universal"; then
         fail "airlink help output"
         return
@@ -1048,12 +1011,12 @@ check_ai_diagnostics() {
 
 echo "TER smoke test — $REPO"
 check_syntax
+check_command_list
 check_isolated_install
 check_tmux_opt_in
 check_optional_defaults
 check_package_failure
 check_adb_validation
-check_sync_paths
 check_net_heal
 check_codext_scope
 check_tab_title
