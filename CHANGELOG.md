@@ -3,6 +3,27 @@
 All notable changes to TER are documented here. Older history lives in
 `DEVELOPMENT.md` for context (recent v1.0→v1.1→v1.2 walkthrough).
 
+## [Unreleased]
+
+### Changed
+- `myip`, `mylan`, `mydata`, `mypub`, and `rsyn` are now TER core commands
+  (`user/net_tools.sh`, `user/mynet.py`), with no third-party Python modules.
+- **Package tiers**: `packages.txt` is now Tier 1 (every TER-made command ships
+  in core, plus what those commands need and light starters from each bundle). `packages/*.txt` holds the `standard` default and the
+  `ai`, `android`, `network`, `dev`, and `media-ml` bundles. Choose with the
+  first-run menu (yes, no, yes to all, skip the rest, or choose packages one by
+  one), `--choose`, `--with`, `--all`, or `--minimal`; choices are saved in
+  `~/.config/ter/bundles.conf` and `packages-skip.conf`. TER never uninstalls
+  packages.
+- **Tmux autostart is now off by default**: core installs tmux and its config,
+  and `ter tmux enable` turns autostart on. Existing tmux
+  configs and `startup.conf` choices are preserved.
+- `agy` is only auto-installed when the `ai` bundle is selected.
+- The active theme name is stored in `~/.config/ter/prompt_colors.sh`, so
+  `ter theme next`, `ter info`, and the dashboard work without tmux.
+- Personal aliases (`kocr-app`, `kocr-res`, `literm`) moved out of the defaults.
+  `user/aliases.sh` now sources `~/.config/ter/aliases.local.sh` when present.
+
 ## [1.5] — 2026-08-22
 
 ### Added

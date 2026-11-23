@@ -1,0 +1,4 @@
+# Bundle: APK building and signing. ADB tools are in core.
+
+apksigner           # pulls in its Java runtime
+dx

@@ -4,7 +4,7 @@
 set -u
 
 REPO="$(cd "$(dirname "$0")" && pwd)"
-EXPECT="re cls scan adbcon optimize tabname apps ter dvop adb-apk codext app agy-account airlink url-heal qr auth-code opencode"
+EXPECT="re cls scan adbcon optimize tabname apps ter dvop adb-apk codext app agy-account airlink url-heal qr auth-code opencode myip mylan mydata mypub rsyn"
 FAIL=0
 SMOKE_OUTPUT=$(mktemp "${TMPDIR:-/tmp}/ter-smoke.XXXXXX") || exit 1
 trap 'rm -f "$SMOKE_OUTPUT"' EXIT
@@ -116,6 +116,159 @@ check_isolated_install() {
         fail "malformed loader guard rejection"
     else
         echo "  [ ok ] malformed loader guard rejection"
+    fi
+    rm -rf "$test_home"
+}
+
+check_tmux_opt_in() {
+    local test_home shell
+    test_home=$(mktemp -d "${TMPDIR:-/tmp}/ter-tmux.XXXXXX") || { fail "could not create tmux test directory"; return; }
+    mkdir -p "$test_home/fresh/storage" "$test_home/kept/storage" "$test_home/kept/.config/ter" "$test_home/opt/storage"
+
+    if HOME="$test_home/fresh" TER_SKIP_PKG=1 TER_SKIP_MOTD=1 TER_SKIP_RELOAD=1 TER_SKIP_HOOK=1 \
+        bash "$REPO/install.sh" --minimal >/dev/null 2>&1 \
+        && [ -L "$test_home/fresh/.tmux.conf" ] \
+        && [ -f "$test_home/fresh/.config/ter/tmux.conf" ] \
+        && ! grep -qs 'TMUX_AUTOSTART=true' "$test_home/fresh/.config/ter/startup.conf"; then
+        echo "  [ ok ] core has tmux config, autostart off"
+    else
+        fail "core has tmux config, autostart off"
+    fi
+
+    printf '# custom tmux config\n' > "$test_home/kept/.config/ter/tmux.conf"
+    ln -s "$test_home/kept/.config/ter/tmux.conf" "$test_home/kept/.tmux.conf"
+    if HOME="$test_home/kept" TER_SKIP_PKG=1 TER_SKIP_MOTD=1 TER_SKIP_RELOAD=1 TER_SKIP_HOOK=1 \
+        bash "$REPO/install.sh" >/dev/null 2>&1 \
+        && [ -L "$test_home/kept/.tmux.conf" ] \
+        && [ "$(cat "$test_home/kept/.config/ter/tmux.conf")" = "# custom tmux config" ]; then
+        echo "  [ ok ] existing tmux config preserved"
+    else
+        fail "existing tmux config preserved"
+    fi
+
+    if HOME="$test_home/opt" TER_WITH_TMUX=1 TER_SKIP_PKG=1 TER_SKIP_MOTD=1 TER_SKIP_RELOAD=1 TER_SKIP_HOOK=1 \
+        bash "$REPO/install.sh" >/dev/null 2>&1 \
+        && [ -L "$test_home/opt/.tmux.conf" ] \
+        && cmp -s "$REPO/tmux.conf.template" "$test_home/opt/.config/ter/tmux.conf" \
+        && grep -qx 'TMUX_AUTOSTART=true' "$test_home/opt/.config/ter/startup.conf"; then
+        echo "  [ ok ] tmux opt-in install"
+    else
+        fail "tmux opt-in install"
+    fi
+
+    for shell in bash zsh; do
+        command -v "$shell" >/dev/null 2>&1 || continue
+        mkdir -p "$test_home/theme-$shell"
+        if HOME="$test_home/theme-$shell" TEST_REPO="$REPO" "$shell" $([ "$shell" = bash ] && echo --noprofile --norc || echo -f) -c '
+            source "$TEST_REPO/core/01-config.sh"
+            source "$TEST_REPO/core/tmux_setup.sh"
+            source "$TEST_REPO/user/ter_cmd.sh"
+            ter toggle tmux >/dev/null 2>&1 && exit 1
+            _ter_set_theme c >/dev/null || exit 1
+            _ter_theme_next >/dev/null || exit 1
+            [ "$(_ter_current_theme)" = "Midnight Indigo & Soft Lavender" ] || exit 1
+            [ ! -e "$HOME/.tmux.conf" ]
+        ' >/dev/null 2>&1; then
+            echo "  [ ok ] theme rotation without tmux ($shell)"
+        else
+            fail "theme rotation without tmux ($shell)"
+        fi
+    done
+
+    mkdir -p "$test_home/cmd/.config/ter"
+    printf 'WELCOME_DASHBOARD=false\nOPTIMIZE_STATUS=true' > "$test_home/cmd/.config/ter/startup.conf"
+    if HOME="$test_home/cmd" TER_REPO_DIR="$REPO" TER_SKIP_PKG=1 bash --noprofile --norc -c '
+        source "$TER_REPO_DIR/core/01-config.sh"
+        source "$TER_REPO_DIR/core/tmux_setup.sh"
+        source "$TER_REPO_DIR/user/ter_cmd.sh"
+        ter tmux enable >/dev/null || exit 1
+        [ -L "$HOME/.tmux.conf" ] || exit 1
+        grep -qx "TMUX_AUTOSTART=true" "$HOME/.config/ter/startup.conf" || exit 1
+        ter tmux disable >/dev/null || exit 1
+        grep -qx "TMUX_AUTOSTART=false" "$HOME/.config/ter/startup.conf" || exit 1
+        grep -qx "WELCOME_DASHBOARD=false" "$HOME/.config/ter/startup.conf" || exit 1
+        grep -qx "OPTIMIZE_STATUS=true" "$HOME/.config/ter/startup.conf" || exit 1
+        [ -f "$HOME/.config/ter/tmux.conf" ]
+    ' >/dev/null 2>&1; then
+        echo "  [ ok ] ter tmux enable/disable"
+    else
+        fail "ter tmux enable/disable"
+    fi
+    rm -rf "$test_home"
+}
+
+check_optional_defaults() {
+    local test_home
+    test_home=$(mktemp -d "${TMPDIR:-/tmp}/ter-optional.XXXXXX") || { fail "could not create optional test directory"; return; }
+    mkdir -p "$test_home/storage"
+    if TEST_HOME="$test_home" TEST_REPO="$REPO" bash --noprofile --norc -c '
+        pkg() { echo "$*" >> "$TEST_HOME/pkg.log"; case "$*" in *" neovim "*) [ "${PKG_FAIL_STANDARD:-0}" != "1" ] ;; esac; }
+        dpkg() { return 1; }
+        export -f pkg dpkg
+        run() { HOME="$TEST_HOME" TER_SKIP_AGY=1 TER_SKIP_MOTD=1 TER_SKIP_RELOAD=1 TER_SKIP_HOOK=1 bash "$TEST_REPO/install.sh" "$@" >/dev/null 2>&1; }
+        run --minimal || exit 1
+        grep -qw android-tools "$TEST_HOME/pkg.log" && grep -qw rsync "$TEST_HOME/pkg.log" || exit 1
+        ! grep -qw neovim "$TEST_HOME/pkg.log" || exit 1
+        : > "$TEST_HOME/pkg.log"
+        run --with android || exit 1
+        grep -qw apksigner "$TEST_HOME/pkg.log" && ! grep -qw neovim "$TEST_HOME/pkg.log" || exit 1
+        : > "$TEST_HOME/pkg.log"
+        run || exit 1
+        grep -qw apksigner "$TEST_HOME/pkg.log" || exit 1
+        : > "$TEST_HOME/pkg.log"
+        run --all --skip-ai || exit 1
+        grep -qw neovim "$TEST_HOME/pkg.log" && grep -qw ollama "$TEST_HOME/pkg.log" || exit 1
+        awk "/glibc-repo/ && !r {r=NR} /^update/ && !u {u=NR} /glibc-runner/ && !g {g=NR} END {exit !(r && u && g && r < u && u < g)}" "$TEST_HOME/pkg.log" || exit 1
+        PKG_FAIL_STANDARD=1 run --all --skip-ai || exit 1
+        ! run --with not-a-bundle
+    '; then
+        echo "  [ ok ] package tiers and bundle selection"
+    else
+        fail "package tiers and bundle selection"
+    fi
+
+    mkdir -p "$test_home/menu/storage"
+    if TEST_HOME="$test_home/menu" TEST_REPO="$REPO" bash --noprofile --norc -c '
+        pkg() { echo "$*" >> "$TEST_HOME/pkg.log"; }
+        dpkg() { return 1; }
+        export -f pkg dpkg
+        run() { HOME="$TEST_HOME" TER_MENU_INPUT="$TEST_HOME/answers" TER_MENU_OUTPUT=/dev/null TER_SKIP_AGY=1 TER_SKIP_MOTD=1 TER_SKIP_RELOAD=1 TER_SKIP_HOOK=1 bash "$TEST_REPO/install.sh" "$@" >/dev/null 2>&1; }
+        conf="$TEST_HOME/.config/ter/bundles.conf"
+        printf "x\ny\nn\nc\nn\ny\ns\n" > "$TEST_HOME/answers"
+        run --choose || exit 1
+        [ "$(cat "$conf")" = "standard android" ] || exit 1
+        grep -qw dx "$TEST_HOME/pkg.log" && ! grep -qw apksigner "$TEST_HOME/pkg.log" || exit 1
+        : > "$TEST_HOME/pkg.log"
+        run || exit 1
+        ! grep -qw apksigner "$TEST_HOME/pkg.log" || exit 1
+        : > "$TEST_HOME/pkg.log"
+        run --with android || exit 1
+        grep -qw apksigner "$TEST_HOME/pkg.log" || exit 1
+        printf "a\n" > "$TEST_HOME/answers"
+        run --choose --skip-ai || exit 1
+        [ "$(cat "$conf")" = "standard ai android network dev media-ml" ] || exit 1
+        : > "$TEST_HOME/answers"
+        run --choose --skip-ai || exit 1
+        [ "$(cat "$conf")" = "standard" ]
+    '; then
+        echo "  [ ok ] interactive yes/no/all/skip/choose menu"
+    else
+        fail "interactive yes/no/all/skip/choose menu"
+    fi
+
+    if HOME="$test_home" TEST_REPO="$REPO" bash --noprofile --norc -c '
+        shopt -s expand_aliases
+        rm -f "$HOME/.config/ter/aliases.local.sh"
+        source "$TEST_REPO/user/aliases.sh" || exit 1
+        alias kocr-app >/dev/null 2>&1 && exit 1
+        mkdir -p "$HOME/.config/ter"
+        echo "alias ter-smoke-local=true" > "$HOME/.config/ter/aliases.local.sh"
+        source "$TEST_REPO/user/aliases.sh" || exit 1
+        alias ter-smoke-local >/dev/null 2>&1
+    ' >/dev/null 2>&1; then
+        echo "  [ ok ] per-device aliases"
+    else
+        fail "per-device aliases"
     fi
     rm -rf "$test_home"
 }
@@ -896,6 +1049,8 @@ check_ai_diagnostics() {
 echo "TER smoke test — $REPO"
 check_syntax
 check_isolated_install
+check_tmux_opt_in
+check_optional_defaults
 check_package_failure
 check_adb_validation
 check_sync_paths

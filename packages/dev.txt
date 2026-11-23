@@ -1,0 +1,16 @@
+# Bundle: compilers and development tools (large).
+
+tur-repo            # Termux User Repository
+build-essential
+clang
+cmake
+ninja
+binutils
+rust
+openjdk-17
+termux-elf-cleaner
+ruff
+duckdb
+libxslt
+python-cryptography
+python-psutil

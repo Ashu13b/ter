@@ -1,0 +1,6 @@
+# Bundle: DNS tools, tunnels, and remote access.
+
+dnsutils            # dig, host, nslookup
+mdns-scan
+tailscale-termux
+cloudflared

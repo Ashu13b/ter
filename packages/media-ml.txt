@@ -1,0 +1,19 @@
+# Bundle: media processing, OCR, and local AI models (large).
+
+# ── Media + documents ──
+ffmpeg
+imagemagick
+poppler
+tesseract
+
+# ── Python ML ──
+python-numpy
+python-scipy
+python-onnxruntime
+
+# ── Local models + GPU ──
+ollama
+clblast
+opencl-headers
+vulkan-headers
+shaderc

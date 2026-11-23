@@ -1,0 +1,29 @@
+# Tier 2: general everyday tools, installed by default (skip with --minimal).
+
+# ── Editors ──
+vim
+neovim
+
+# ── Search + navigation ──
+bat                 # syntax-highlighted cat
+eza                 # modern ls
+zoxide              # smart cd (auto-initialized by .bashrc when present)
+tree
+
+# ── System ──
+ncdu                # disk usage
+lsof
+strace
+mandoc              # man pages / man(1)
+bash-completion
+command-not-found
+
+# ── Files + transfer ──
+zip
+wget
+aria2
+patch
+xxd
+dos2unix
+ed
+gnupg               # signing commits, secrets

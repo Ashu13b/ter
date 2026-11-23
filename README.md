@@ -31,7 +31,7 @@ All modular scripts are automatically sourced on terminal startup. They are orga
   * `cls` — Clear screen.
   * `..` / `...` — Navigate up one/two directory levels.
   * `path` — Print `$PATH` entries, one per line.
-  * `kocr-app` / `kocr-res` — Jump shortcuts to Kaggle OCR project.
+  * Personal shortcuts go in `~/.config/ter/aliases.local.sh` (per-device, survives reinstalls).
 * **`tab_title.sh`**: Custom cross-shell compatible tab naming function.
 * **`optimize.py`**: Background stability engine (see section below).
 * **`optimize.sh`**: Shell wrapper alias for `optimize`.
@@ -132,8 +132,8 @@ Your touch keyboard has a custom extra-keys row with popups (swipe up on a key t
 
 ---
 
-## 🪟 Tmux Workspace Manager (`~/.tmux.conf`)
-TER OS is tightly integrated with Tmux, completely customized for mobile thumbs and gesture workflows.
+## 🪟 Tmux Workspace Manager (optional)
+TER includes a Tmux setup customized for mobile thumbs and gesture workflows.
 * **Prefix Key:** `~` (Tilde) — the central command hub.
 * **Tabs (Windows):**
   * `~` + `c`: Create new tab
@@ -168,11 +168,10 @@ Matrix Emerald & Neon Lime (`m`), Sunset Ember & Coral Bloom (`n`).
 ## 🪟 Tmux (optional / legacy)
 
 TER grew out of a tmux-driven mobile workflow and still ships full support:
-mobile-friendly config (prefix `~`, touch scrolling, 2-line tab bar) that is
-seeded per-user by `install.sh`. It is **entirely optional** — tmux autostart
-is off by default (`ter toggle tmux` / `~/.config/ter/startup.conf`), nothing
-tmux-related runs unless you start tmux yourself. The theme switcher keeps the
-tmux bar in sync for occasional use.
+a mobile-friendly config (prefix `~`, touch scrolling, 2-line tab bar). The
+core install includes tmux and its config, with autostart **off**. Run
+`ter tmux enable` to start it automatically and `ter tmux disable` to stop. The
+theme switcher keeps the tmux bar in sync.
 
 ---
 
@@ -223,7 +222,26 @@ On every new interactive terminal session, a **compact one-line** stability summ
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Ashu13b/ter/main/bootstrap.sh | bash
 ```
-This installs git, clones the repo, installs required packages (`packages.txt`), requests storage permission, deploys configs, and runs the smoke test.
+This installs git, clones the repo, installs required packages (`packages.txt`), requests storage permission, and deploys configs. Add `--smoke` to run the smoke test afterward.
+
+**Choose what to install.** Core is always installed and includes every TER-made tool (`ter`, `airlink`, `agy-account`, `optimize`, `adbcon`, `scan`, `myip`, `rsyn`, and more) plus the packages they need and a few light starters from each area (`ripgrep`, `htop`, `unzip`, `socat`, `mosh`, `autossh`, `make`, `patchelf`, `proot-distro`, `llama-cpp`, `clinfo`). On first run a menu offers these bundles, or pass flags to skip it:
+
+- `standard` (default): editors and everyday tools.
+- `ai`: agy, Claude Code, Codex, opencode.
+- `android`: APK signing and its Java runtime.
+- `network`: DNS tools, tunnels, Tailscale, Cloudflare.
+- `dev`: compilers, Rust, Java (large).
+- `media-ml`: media, OCR, local AI models (large).
+
+```bash
+bash ~/ter/install.sh --with ai,android   # add bundles to your selection
+bash ~/ter/install.sh --all               # install everything
+bash ~/ter/install.sh --minimal           # core only
+bash ~/ter/install.sh --choose            # reopen the menu
+```
+The menu asks about each bundle: `y` yes to this, `n` no, `a` yes to all remaining, `s` skip all remaining, or `c` to choose its packages one by one.
+
+Your selection is saved in `~/.config/ter/bundles.conf` and reused by later updates. TER never uninstalls packages.
 
 **Already cloned:**
 ```bash

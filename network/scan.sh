@@ -29,6 +29,11 @@ scan() {
         return 0
     fi
 
+    if ! command -v nmap >/dev/null 2>&1; then
+        echo "scan needs nmap. Install it with: pkg install nmap" >&2
+        return 1
+    fi
+
     local cmd="$1"
     local target="$2"
     local subnet=$(_scan_get_subnet)

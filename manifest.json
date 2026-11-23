@@ -5,7 +5,7 @@
     "command_groups": {
         "SYSTEM": ["re", "up", "cls", "ter (info|doctor|diagnose|install-ai|update|sync|snapshot|wizard|theme|shortcut|perms|account)"],
         "NAV": ["..", "...", "cd (ws|dl)", "path"],
-        "NETWORK": ["scan (net|sniff)", "adbcon", "dvop (on|off|toggle|status)"],
+        "NETWORK": ["scan (net|sniff)", "adbcon", "dvop (on|off|toggle|status)", "myip", "mylan", "mydata", "mypub", "rsyn (up|down)"],
         "ADB": ["adb-sysinfo", "adb-audit", "adb-manage", "adb-apk", "adb-logcat", "adb-screengrab"],
         "STABILITY": ["optimize (status|fix|run|list|log)"],
         "REGISTRY": ["apps list", "alm (alias manager)", "tabname"],

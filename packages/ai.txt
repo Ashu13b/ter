@@ -1,0 +1,5 @@
+# Bundle: AI agents. Selecting it also runs extras/install-ai-agents.sh
+# (agy, Codex, opencode, Claude Code).
+
+glibc-repo          # repository for agy & opencode loaders
+glibc-runner        # runs glibc agent binaries

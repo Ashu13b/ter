@@ -12,15 +12,234 @@ warn() { echo -e "\e[33m[WARN]\e[0m $*"; }
 REPO_DIR=$(cd "$(dirname "$0")" && pwd)
 TARGET="$HOME/.shell.d"
 
+TER_ALL_BUNDLES="standard ai android network dev media-ml"
+BUNDLE_CONF="$HOME/.config/ter/bundles.conf"
+REQUESTED_BUNDLES=""
+BUNDLE_BASE="auto"
+expect_with=0
+
 # Parse CLI arguments early
 for arg in "$@"; do
+    if [ "$expect_with" = "1" ]; then
+        REQUESTED_BUNDLES="$REQUESTED_BUNDLES ${arg//,/ }"
+        expect_with=0
+        continue
+    fi
     case "$arg" in
         --skip-pkg) export TER_SKIP_PKG=1 ;;
-        --ai|--with-ai) export TER_INSTALL_AI=1 ;;
+        --ai|--with-ai) export TER_INSTALL_AI=1; REQUESTED_BUNDLES="$REQUESTED_BUNDLES ai" ;;
+        --tmux|--with-tmux) export TER_WITH_TMUX=1 ;;
+        --with) expect_with=1 ;;
+        --with=*) with_value="${arg#--with=}"; REQUESTED_BUNDLES="$REQUESTED_BUNDLES ${with_value//,/ }" ;;
+        --all) BUNDLE_BASE="all" ;;
+        --minimal) BUNDLE_BASE="minimal" ;;
+        --choose) BUNDLE_BASE="choose" ;;
+    esac
+done
+if [ "$expect_with" = "1" ]; then
+    echo "--with needs a bundle list. Available: $TER_ALL_BUNDLES" >&2
+    exit 1
+fi
+for bundle in $REQUESTED_BUNDLES; do
+    case " $TER_ALL_BUNDLES " in
+        *" $bundle "*) ;;
+        *) echo "Unknown bundle: $bundle. Available: $TER_ALL_BUNDLES" >&2; exit 1 ;;
     esac
 done
 
 echo -e "\n\e[1;35m══ TER: Termux Environment Installer ══\e[0m\n"
+
+_ter_has_bundle() {
+    case " $SELECTED_BUNDLES " in
+        *" $1 "*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+_ter_bundle_info() {
+    case "$1" in
+        standard) echo "editors and everyday tools (~125 MB)" ;;
+        ai) echo "agy, Claude Code, Codex, opencode (400 MB+)" ;;
+        android) echo "APK signing and Java runtime (~290 MB)" ;;
+        network) echo "DNS tools, Tailscale, Cloudflare (~35 MB)" ;;
+        dev) echo "compilers, Rust, Java (~1.5 GB)" ;;
+        media-ml) echo "media, OCR, local AI models (~650 MB)" ;;
+    esac
+}
+
+_ter_bundle_all_packages() {
+    [ -f "$REPO_DIR/packages/$1.txt" ] || return 0
+    sed -E 's/[[:space:]]*#.*$//' "$REPO_DIR/packages/$1.txt" | awk 'NF { print $1 }'
+}
+
+# Bundle contents minus anything the user declined in the package picker.
+_ter_bundle_packages() {
+    local package
+    while IFS= read -r package; do
+        case " $SKIPPED_PACKAGES " in
+            *" $package "*) ;;
+            *) printf '%s\n' "$package" ;;
+        esac
+    done < <(_ter_bundle_all_packages "$1")
+}
+
+_ter_menu_available() {
+    [ -n "${TER_MENU_INPUT:-}" ] || { [ -t 1 ] && { : < /dev/tty; } 2>/dev/null; }
+}
+
+# Reads from fd 3 and prompts on fd 4. End of input accepts the default.
+_ter_menu_read() {
+    local prompt="$1" default="$2" allowed="$3" answer
+    while true; do
+        printf '%s' "$prompt" >&4
+        if ! IFS= read -r answer <&3; then
+            printf '\n' >&4
+            MENU_REPLY="$default"
+            MENU_EOF=1
+            return 0
+        fi
+        answer="${answer// /}"
+        answer="${answer,,}"
+        answer="${answer:0:1}"
+        [ -n "$answer" ] || answer="$default"
+        case "$allowed" in
+            *"$answer"*) MENU_REPLY="$answer"; return 0 ;;
+        esac
+        echo "  Please answer one of: ${allowed//?/& }" >&4
+    done
+}
+
+_ter_pick_packages() {
+    local bundle="$1" mode="ask" package reply kept=0
+    local -a packages
+    mapfile -t packages < <(_ter_bundle_all_packages "$bundle")
+    echo "  y keep  n skip  a keep the rest  s skip the rest" >&4
+    for package in "${packages[@]}"; do
+        case "$package" in
+            *-repo) continue ;;
+        esac
+        case "$mode" in
+            yes) reply=y ;;
+            no) reply=n ;;
+            *)
+                _ter_menu_read "  $package [Y/n/a/s]: " y "ynas"
+                reply="$MENU_REPLY"
+                if [ "$MENU_EOF" = "1" ]; then mode=yes; fi
+                ;;
+        esac
+        case "$reply" in
+            a) mode=yes; reply=y ;;
+            s) mode=no; reply=n ;;
+        esac
+        if [ "$reply" = "y" ]; then
+            kept=$((kept + 1))
+        else
+            SKIPPED_PACKAGES="$SKIPPED_PACKAGES $package"
+        fi
+    done
+    if [ "$kept" -gt 0 ]; then
+        SELECTED_BUNDLES="$SELECTED_BUNDLES $bundle"
+    fi
+}
+
+# Bundle picker. Uses /dev/tty so it also works through `curl | bash`.
+_ter_pick_bundles() {
+    local mode="ask" index=0 total=0 bundle default hint allowed reply
+    MENU_EOF=0
+    SELECTED_BUNDLES=""
+    SKIPPED_PACKAGES=""
+    for bundle in $TER_ALL_BUNDLES; do total=$((total + 1)); done
+    exec 3< "${TER_MENU_INPUT:-/dev/tty}" 4> "${TER_MENU_OUTPUT:-/dev/tty}"
+    echo "Core (all TER tools and what they need) is always installed." >&4
+    echo "Optional bundles:" >&4
+    echo "  y yes to this  n no to this  a yes to all remaining" >&4
+    echo "  s skip all remaining  c choose packages one by one" >&4
+    for bundle in $TER_ALL_BUNDLES; do
+        index=$((index + 1))
+        if [ "$bundle" = "standard" ]; then
+            default=y
+            hint="Y/n/a/s"
+        else
+            default=n
+            hint="y/N/a/s"
+        fi
+        # The ai bundle is one runtime plus its agent installer.
+        if [ "$bundle" = "ai" ]; then
+            allowed="ynas"
+        else
+            allowed="ynasc"
+            hint="$hint/c"
+        fi
+        case "$mode" in
+            yes) reply=y ;;
+            no) reply=n ;;
+            defaults) reply="$default" ;;
+            *)
+                _ter_menu_read "[$index/$total] $bundle: $(_ter_bundle_info "$bundle") [$hint]: " "$default" "$allowed"
+                reply="$MENU_REPLY"
+                if [ "$MENU_EOF" = "1" ]; then mode=defaults; fi
+                ;;
+        esac
+        case "$reply" in
+            a) mode=yes; reply=y ;;
+            s) mode=no; reply=n ;;
+        esac
+        case "$reply" in
+            y) SELECTED_BUNDLES="$SELECTED_BUNDLES $bundle" ;;
+            c)
+                _ter_pick_packages "$bundle"
+                if [ "$MENU_EOF" = "1" ]; then mode=defaults; fi
+                ;;
+        esac
+    done
+    exec 3<&- 4>&-
+}
+
+# Saved choices persist across updates; --with adds to them.
+SKIP_CONF="$HOME/.config/ter/packages-skip.conf"
+SKIPPED_PACKAGES=""
+[ -f "$SKIP_CONF" ] && SKIPPED_PACKAGES=$(tr '\n' ' ' < "$SKIP_CONF")
+PREVIOUS_BUNDLES=""
+[ -f "$BUNDLE_CONF" ] && PREVIOUS_BUNDLES=$(cat "$BUNDLE_CONF")
+SELECTED_BUNDLES=""
+if [ "$BUNDLE_BASE" = "all" ]; then
+    SELECTED_BUNDLES="$TER_ALL_BUNDLES"
+    SKIPPED_PACKAGES=""
+elif [ "$BUNDLE_BASE" = "minimal" ]; then
+    SELECTED_BUNDLES="$REQUESTED_BUNDLES"
+    SKIPPED_PACKAGES=""
+else
+    if [ "$BUNDLE_BASE" = "choose" ]; then
+        if ! _ter_menu_available; then
+            echo "--choose needs an interactive terminal." >&2
+            exit 1
+        fi
+        _ter_pick_bundles
+    elif [ -f "$BUNDLE_CONF" ]; then
+        SELECTED_BUNDLES="$PREVIOUS_BUNDLES"
+    elif [ -z "${REQUESTED_BUNDLES// /}" ] && [ ! -e "$TARGET/.ter-managed-files" ] \
+        && [ "${TER_SKIP_PKG:-0}" != "1" ] && _ter_menu_available; then
+        _ter_pick_bundles
+    else
+        SELECTED_BUNDLES="standard"
+    fi
+    SELECTED_BUNDLES="$SELECTED_BUNDLES $REQUESTED_BUNDLES"
+fi
+# Asking for a bundle by name restores anything previously skipped in it.
+for bundle in $REQUESTED_BUNDLES; do
+    while IFS= read -r package; do
+        SKIPPED_PACKAGES=" $SKIPPED_PACKAGES "
+        SKIPPED_PACKAGES="${SKIPPED_PACKAGES// $package / }"
+    done < <(_ter_bundle_all_packages "$bundle")
+done
+normalized_bundles=""
+for bundle in $TER_ALL_BUNDLES; do
+    if _ter_has_bundle "$bundle"; then
+        normalized_bundles="${normalized_bundles:+$normalized_bundles }$bundle"
+    fi
+done
+SELECTED_BUNDLES="$normalized_bundles"
+info "Bundles: core${SELECTED_BUNDLES:+ $SELECTED_BUNDLES}"
 
 # Install required packages (idempotent — pkg is a no-op if already present).
 if [ -f "$REPO_DIR/packages.txt" ] && command -v pkg >/dev/null 2>&1; then
@@ -47,6 +266,46 @@ if [ -f "$REPO_DIR/packages.txt" ] && command -v pkg >/dev/null 2>&1; then
             fi
         fi
     fi
+fi
+
+# airlink's qr command needs this Python module, which has no Termux package.
+if [ "${TER_SKIP_PKG:-0}" != "1" ] && command -v python3 >/dev/null 2>&1 \
+    && ! python3 -c 'import qrcode' >/dev/null 2>&1; then
+    python3 -m pip install --quiet qrcode >/dev/null 2>&1 \
+        && success "Python qrcode module installed." \
+        || warn "Could not install Python qrcode module; 'qr' will be unavailable."
+fi
+
+# Bundles are best-effort: a failure here never blocks deployment.
+if [ "${TER_SKIP_PKG:-0}" != "1" ] && command -v pkg >/dev/null 2>&1; then
+    # Repository packages must land, and the index refresh, before their contents.
+    NEW_REPOS=()
+    for bundle in $SELECTED_BUNDLES; do
+        while IFS= read -r package; do
+            case "$package" in
+                *-repo) dpkg -s "$package" >/dev/null 2>&1 || NEW_REPOS+=("$package") ;;
+            esac
+        done < <(_ter_bundle_packages "$bundle")
+    done
+    if [ "${#NEW_REPOS[@]}" -gt 0 ]; then
+        info "Enabling repositories: ${NEW_REPOS[*]}"
+        if DEBIAN_FRONTEND=noninteractive pkg install -y "${NEW_REPOS[@]}" >/dev/null 2>&1; then
+            DEBIAN_FRONTEND=noninteractive pkg update -y >/dev/null 2>&1 || warn "Package index refresh had warnings."
+        else
+            warn "Could not enable repositories: ${NEW_REPOS[*]}"
+        fi
+    fi
+    for bundle in $SELECTED_BUNDLES; do
+        mapfile -t BUNDLE_PKGS < <(_ter_bundle_packages "$bundle")
+        [ "${#BUNDLE_PKGS[@]}" -gt 0 ] || continue
+        info "Ensuring $bundle bundle (${#BUNDLE_PKGS[@]} packages)..."
+        if DEBIAN_FRONTEND=noninteractive pkg install -y \
+            -o Dpkg::Options::=--force-confold "${BUNDLE_PKGS[@]}" >/dev/null 2>&1; then
+            success "Bundle $bundle OK."
+        else
+            warn "Bundle $bundle failed; continuing. Retry: bash install.sh --with $bundle"
+        fi
+    done
 fi
 
 # DNS resolver + Google API hosts healing has a single implementation shared
@@ -414,31 +673,20 @@ if [ -f "$REPO_DIR/termux.properties" ]; then
     success "Keyboard layout deployed."
 fi
 
-if [ -f "$REPO_DIR/tmux.conf.template" ]; then
-    # Per-user tmux config: seeded ONCE from the tracked template, then owned
-    # by the user — 'ter theme' edits the runtime copy and the repo stays clean
+if [ -f "$REPO_DIR/tmux.conf.template" ] && [ -f "$REPO_DIR/core/tmux_setup.sh" ]; then
+    # Tmux ships in core with autostart off; --tmux turns autostart on.
+    # 'ter theme' edits the runtime copy and the repo stays clean
     # (no theme churn in git status).
-    TMUX_RUNTIME="$HOME/.config/ter/tmux.conf"
-    mkdir -p "$HOME/.config/ter"
-    if [ ! -f "$TMUX_RUNTIME" ]; then
-        if [ -f "$HOME/.tmux.conf" ]; then
-            # Migrate: preserve whatever theme the current conf carries.
-            cp "$HOME/.tmux.conf" "$TMUX_RUNTIME"
-            success "Tmux config migrated (theme preserved)."
+    . "$REPO_DIR/core/tmux_setup.sh"
+    if [ "${TER_WITH_TMUX:-0}" = "1" ]; then
+        if _ter_tmux_enable "$REPO_DIR/tmux.conf.template"; then
+            success "Tmux enabled."
         else
-            cp "$REPO_DIR/tmux.conf.template" "$TMUX_RUNTIME"
-            success "Tmux config seeded from template."
+            warn "Tmux setup failed; continuing without it."
         fi
-    fi
-    want_link="$TMUX_RUNTIME"
-    if [ -L "$HOME/.tmux.conf" ] && [ "$(readlink -f "$HOME/.tmux.conf" 2>/dev/null)" = "$want_link" ]; then
-        success "Tmux config already linked."
     else
-        if [ -e "$HOME/.tmux.conf" ] || [ -L "$HOME/.tmux.conf" ]; then
-            mv "$HOME/.tmux.conf" "$HOME/.tmux.conf.bak.$(date +%s)"
-        fi
-        ln -s "$want_link" "$HOME/.tmux.conf"
-        success "Tmux config symlinked → $want_link"
+        _ter_tmux_link_config "$REPO_DIR/tmux.conf.template"
+        success "Tmux config ready (autostart unchanged)."
     fi
 fi
 
@@ -583,7 +831,16 @@ for ((i=4; i<${#backup_dirs[@]}; i++)); do
     rm -rf -- "${backup_dirs[$i]}"
 done
 
-# AI agents installation: full suite with --ai, or auto-ensure agy if missing
+# AI agents installation: full suite when the ai bundle is newly selected,
+# or auto-ensure agy if that bundle is active and agy is missing.
+case " $PREVIOUS_BUNDLES " in
+    *" ai "*) ;;
+    *)
+        if _ter_has_bundle ai && [ "${TER_SKIP_PKG:-0}" != "1" ]; then
+            export TER_INSTALL_AI=1
+        fi
+        ;;
+esac
 INSTALL_AI="${TER_INSTALL_AI:-0}"
 for arg in "$@"; do
     case "$arg" in
@@ -595,12 +852,19 @@ done
 if [ "$INSTALL_AI" -eq 1 ] && [ -f "$REPO_DIR/extras/install-ai-agents.sh" ]; then
     info "Installing clean AI agent suite (agy, codex, opencode, claude)..."
     bash "$REPO_DIR/extras/install-ai-agents.sh" all || info "AI agent setup finished."
-elif [ "${TER_SKIP_AGY:-0}" != "1" ] && [ "${TER_SKIP_PKG:-0}" != "1" ] && ! command -v agy >/dev/null 2>&1; then
+elif _ter_has_bundle ai && [ "${TER_SKIP_AGY:-0}" != "1" ] && [ "${TER_SKIP_PKG:-0}" != "1" ] && ! command -v agy >/dev/null 2>&1; then
     info "Antigravity CLI (agy) not found; auto-installing standalone Termux port..."
     if [ -f "$REPO_DIR/extras/install-ai-agents.sh" ]; then
         bash "$REPO_DIR/extras/install-ai-agents.sh" agy || warn "agy setup completed with warnings."
     fi
 fi
+
+mkdir -p "$HOME/.config/ter"
+printf '%s\n' "$SELECTED_BUNDLES" > "$BUNDLE_CONF"
+: > "$SKIP_CONF"
+for package in $SKIPPED_PACKAGES; do
+    printf '%s\n' "$package" >> "$SKIP_CONF"
+done
 
 manual_path="$HOME/.shell.d/docs/cli_manual.md"
 echo -e "\n\e[1;32m✔ TER environment installed successfully!\e[0m"

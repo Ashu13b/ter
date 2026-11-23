@@ -40,11 +40,11 @@ This document captures the full development context for a new AI agent or develo
 ### Deployment Flow
 ```
 bash ~/ter/install.sh
-  → Ensures packages from packages.txt
+  → Ensures Tier 1 from packages.txt, then selected bundles from packages/*.txt
   → Snapshots the previous install to ~/.config/ter/backups/ (keeps 4)
   → Copies core/, network/, user/, docs/ into ~/.shell.d/
   → Copies termux.properties into ~/.termux/
-  → Symlinks ~/.tmux.conf → ~/ter/.tmux.conf
+  → Links ~/.tmux.conf → ~/.config/ter/tmux.conf (autostart off)
   → Regenerates motd (repo copy + /usr/etc/motd if writable)
   → Installs/upgrades the guarded SHELL.D loader in .bashrc AND .zshrc
     (normalizes legacy unguarded blocks and stale-but-guarded bodies)

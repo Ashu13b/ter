@@ -1,0 +1,52 @@
+# ── Network Address + Sync Tools ──
+_ter_mynet() {
+    local script="$HOME/.shell.d/user/mynet.py"
+    [ -f "$script" ] || script="${TER_REPO_DIR:-$HOME/ter}/user/mynet.py"
+    python3 "$script" "$@"
+}
+myip() { _ter_mynet all; }
+mylan() { _ter_mynet lan; }
+mydata() { _ter_mynet data; }
+mypub() { _ter_mynet public; }
+
+# rsyn: sync one folder pair between this phone and an SSH host.
+# Config is parsed as data: ~/.config/ter/rsyn.conf, or legacy ~/rsn.conf.
+rsyn() {
+    local conf="$HOME/.config/ter/rsyn.conf"
+    [ -f "$conf" ] || conf="$HOME/rsn.conf"
+    case "${1:-}" in
+        up|down) ;;
+        *)
+            echo "Usage: rsyn up    phone to server"
+            echo "       rsyn down  server to phone"
+            echo "Config: ~/.config/ter/rsyn.conf (LOCAL=... and REMOTE=host:path/)"
+            return 0
+            ;;
+    esac
+    if [ ! -f "$conf" ]; then
+        echo "rsyn: create ~/.config/ter/rsyn.conf with:" >&2
+        echo '  LOCAL="$HOME/storage/shared/sync/"' >&2
+        echo '  REMOTE="myserver:sync/"' >&2
+        return 1
+    fi
+    local key value local_dir="" remote_dir=""
+    while IFS='=' read -r key value || [ -n "$key" ]; do
+        value="${value%\"}"
+        value="${value#\"}"
+        case "$key" in
+            LOCAL) local_dir="${value//\$HOME/$HOME}" ;;
+            REMOTE) remote_dir="$value" ;;
+        esac
+    done < "$conf"
+    if [ -z "$local_dir" ] || [ -z "$remote_dir" ]; then
+        echo "rsyn: LOCAL and REMOTE must both be set in $conf" >&2
+        return 1
+    fi
+    if [ "$1" = "up" ]; then
+        echo "↑ Uploading: $local_dir → $remote_dir"
+        rsync -avz --update "$local_dir" "$remote_dir"
+    else
+        echo "↓ Downloading: $remote_dir → $local_dir"
+        rsync -avz --update "$remote_dir" "$local_dir"
+    fi
+}

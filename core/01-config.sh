@@ -25,7 +25,7 @@ export CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1
 _ter_load_startup_config() {
     local startup_file="$HOME/.config/ter/startup.conf"
     local key value extra
-    TMUX_AUTOSTART=true
+    TMUX_AUTOSTART=false
     WELCOME_DASHBOARD=true
     OPTIMIZE_STATUS=false
     [ -f "$startup_file" ] || return 0

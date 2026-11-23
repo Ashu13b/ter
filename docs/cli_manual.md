@@ -246,10 +246,16 @@ Launches the interactive settings panel for system startup configuration and pro
 # Open the master settings dashboard (indicates active theme)
 ter
 
-# Switch tmux themes interactively
+# Switch themes interactively
 ter theme
 
-# Toggle autostart of tmux session
+# Set up optional tmux tabs (package, config, autostart)
+ter tmux enable
+
+# Turn tmux autostart off and keep the config
+ter tmux disable
+
+# Toggle autostart once tmux is set up
 ter toggle tmux
 ```
 

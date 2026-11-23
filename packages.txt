@@ -1,74 +1,88 @@
-# TER essential packages
+# TER Tier 1: core packages (always installed)
 # Format: one package per line, `#` for comments. Blank lines OK.
-# install.sh installs these via `pkg install -y` on a fresh Termux.
-#
-# Goal: bootstrap.sh + this file should be enough to take a brand-new
-# Termux install and turn it into your working environment. `ter snapshot`
-# dumps everything currently installed to device.lock for diagnostics —
-# this file is the curated set TER assumes is present.
+# Every TER-made command ships in core, so this list holds what those commands
+# need, even indirectly. A failure here stops the install.
+# General tools live in packages/<bundle>.txt:
+#   standard (default), ai, android, network, dev, media-ml
+# `ter snapshot` dumps everything installed to device.lock for diagnostics.
 
 # ── Shell + version control + identity ──
 zsh
 bash
 git
-gh                  # GitHub CLI — auth, PRs, gists
-gnupg               # signing commits, secrets
-openssh             # ssh client + sshd
+gh                  # ter wizard, airlink
+openssh             # ssh + scp: airlink, agy-account, rsyn
 ca-certificates     # TLS trust store for curl/gh/gcloud bootstrap
+tmux                # ter tmux; config installed, autostart stays off
 
 # ── Languages ──
 libc++              # C++ runtime (essential for node & native modules)
-python              # optimize.py, adb-audit.py, adb-manage.py, make_motd.py
-nodejs              # Claude Code, many CLI tools
+python              # optimize, adb-*, airlink, agy-account, myip, make_motd.py
+python-pip          # installs airlink's qrcode module
+nodejs              # opencode and agent launchers
 
-# ── Network + tmux ──
-tmux
-nmap                # scan net
+# ── Network ──
 iproute2            # ss, ip
 net-tools           # netstat (fallback)
+inetutils           # hostname (tab titles)
 curl
-wget
-termux-am-socket    # required by termux-* commands
-tinyproxy           # local proxy used by the codext launcher
-resolv-conf         # DNS resolver configuration for agy & Go network binaries
-glibc-repo          # glibc repository for agy & opencode loaders
+resolv-conf         # DNS resolver configuration used by net_heal
+nmap                # scan
+tinyproxy           # codext
+rsync               # rsyn
+
+# ── ADB / Android tooling ──
+android-tools       # adbcon, adb-*, app, dvop, optimize
+aapt                # adb-apk, app
+aapt2               # adb-apk
+fzf                 # adb-apk picker
 
 # ── JSON / data ──
-jq
-
-# ── ADB / Android tooling (adbcon, adb-*) ──
-android-tools
+jq                  # welcome dashboard, ter info
 
 # ── Termux integration ──
 termux-api          # clipboard, battery, notifications, sensors
 termux-tools        # termux-setup-storage, termux-info
-termux-services     # background daemons (sshd autostart, etc.)
+termux-services     # background daemons (sv)
+termux-am           # am, used by ter perms and shortcuts
+termux-am-socket    # required by termux-* commands
 
-# ── Editors (pick at least one — vim is least surprising) ──
-vim
-nano
+# ── Editor ──
+nano                # default for alm edit
 
-# ── Quality-of-life utilities ──
+# ── Commands TER scripts call ──
 procps              # ps, kill, pgrep
 findutils
 coreutils
+sed
+grep
+gawk
+diffutils           # cmp, diff (ter doctor)
 file
 ncurses-utils       # tput, clear
 less
-tree
-ncdu                # disk usage
-htop                # process viewer
-bat                 # syntax-highlighted cat
-eza                 # modern ls
-fzf                 # fuzzy finder
-zoxide              # smart cd (used by your .bashrc)
-mandoc              # man pages / man(1)
-proot-distro        # run glibc apps (e.g. Google Cloud CLI)
+which
+
+# ── Starter utilities from each bundle (light, no background services) ──
+ripgrep             # standard
+htop                # standard
+unzip               # standard
+socat               # network
+mosh                # network
+autossh             # network
+make                # dev
+patchelf            # dev
+proot-distro        # dev: run glibc apps (e.g. Google Cloud CLI)
+llama-cpp           # media-ml: run local GGUF models
+clinfo              # media-ml: inspect GPU/OpenCL support
+opencl-vendor-driver # media-ml: lets clinfo and llama-cpp find the GPU driver
+# ai and android have no light starter: their remaining packages pull in
+# large runtimes. Their TER tools and adb/aapt are already in core.
 
 # ── NOT in Termux repos — install separately if needed ──
 # - gcloud CLI: install inside `proot-distro login debian` then
 #     pkg install google-cloud-cli
 #   or use the official curl-based installer (lives outside this list).
-# - claude-code: npm install -g @anthropic-ai/claude-code  (after nodejs)
+# - AI agents: `--with ai` runs extras/install-ai-agents.sh.
 # - Anthropic API key, Google service account JSON, etc.: managed by
 #   `ter secrets` (planned) rather than tracked here.

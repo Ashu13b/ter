@@ -1,10 +1,10 @@
 # ── Auto-Start Tmux ──
-# Automatically launches the tabbed tmux interface on startup
+# Opt-in ('ter tmux enable'): launches the tabbed tmux interface on startup
 # if we aren't already inside a tmux session and running interactively in a real TTY.
 
 type _ter_load_startup_config >/dev/null 2>&1 && _ter_load_startup_config
 
-if [ "${TMUX_AUTOSTART:-true}" != "false" ]; then
+if [ "${TMUX_AUTOSTART:-false}" = "true" ]; then
     # Must satisfy all safety guards before attempting to launch tmux:
     # 1. Not already inside tmux: [ -z "$TMUX" ]
     # 2. stdin is a real TTY: [ -t 0 ] (prevents "open terminal failed: not a terminal")
