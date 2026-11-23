@@ -283,9 +283,9 @@ agy-account next
 # Remove a saved account profile
 agy-account rm old-alias
 
-# Sync saved accounts and tool to remote host (default: ubu / $TNL_REMOTE via SSH config)
+# Sync saved accounts and tool to remote host (default: TER_REMOTE from ~/.config/ter/profile.conf)
 agy-account sync
-agy-account sync ubu
+agy-account sync myserver
 agy-account sync phone -p 8022
 
 # Also accessible directly via 'agy' or 'ter':
@@ -303,7 +303,7 @@ airlink qr agy              # Headless QR auth for Phone B (no browser hijack, a
 airlink --reauth agy        # Log in with new Google account (backs up existing session)
 airlink login agy           # Shortcut to log in with new Google account
 airlink --no-launch qr agy  # Authenticate via QR without automatically launching agy session
-airlink ubu agy             # Run on remote VM 'ubu'
+airlink myserver agy        # Run on remote VM 'myserver'
 airlink gh auth login       # GitHub device flow across phones
 
 # 2. Direct QR code mode (renders OAuth link QR directly in terminal, skips gateway)

@@ -42,7 +42,7 @@ When you turn Developer Options **OFF**:
 
 When you restart or power cycle your Android phone:
 - **What remains in effect automatically:**
-  - All apps that were compiled for speed (`Termux`, `WhatsApp`, `LiteRM`, `Chrome`, etc.) boot natively compiled without any slowdown.
+  - All apps that were compiled for speed (`Termux`, `WhatsApp`, `Chrome`, etc.) boot natively compiled without any slowdown.
   - All uninstalled bloat (Meta AI, 365, Wynk, JioCinema, Cisco Webex, etc.) stays uninstalled.
   - All frozen apps stay frozen (0% RAM/CPU).
 - **What resets to Android defaults:**

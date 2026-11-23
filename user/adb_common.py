@@ -1,5 +1,35 @@
 """Shared ADB utility functions for TER tools."""
+import functools
+import os
 import subprocess
+
+CORE_PROTECTED = {
+    "com.termux", "com.termux.api", "com.termux.widget",
+    "com.whatsapp", "org.telegram.messenger",
+    "com.android.chrome", "com.heytap.browser",
+    "com.google.android.inputmethod.latin", "org.pocketworkstation.pckeyboard",
+    "com.google.android.apps.maps", "com.google.android.projection.gearhead",
+}
+
+
+@functools.lru_cache(maxsize=1)
+def _profile_protected():
+    """Extra protected package names from the per-device profile."""
+    path = os.path.expanduser("~/.config/ter/profile.conf")
+    try:
+        with open(path) as handle:
+            for line in handle:
+                key, _, value = line.strip().partition("=")
+                if key == "TER_PROTECTED_APPS":
+                    return frozenset(value.strip('"').split())
+    except OSError:
+        pass
+    return frozenset()
+
+
+def protected_packages():
+    """Packages that must never be restricted, frozen, or purged."""
+    return set(CORE_PROTECTED) | set(_profile_protected())
 
 
 def get_adb_device():

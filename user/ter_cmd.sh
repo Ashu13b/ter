@@ -176,6 +176,12 @@ _ter_is_ignored() {
     return 1
 }
 
+# `read -p` means something else in zsh, so prompt portably.
+_ter_prompt() {
+    printf '%s' "$1"
+    IFS= read -r "$2"
+}
+
 ter() {
     local conf="$HOME/.config/ter/startup.conf"
     mkdir -p "$HOME/.config/ter"
@@ -224,7 +230,8 @@ EOF
         echo ""
         echo -e "\033[1;33m  TER COMMANDS\033[0m"
         echo "  ter           Settings panel"
-        echo "  ter wizard    First-run setup (git, ssh, gh, secrets)"
+        echo "  ter wizard    First-run setup (git, ssh, gh, secrets, profile)"
+        echo "  ter profile   Show this device's name, hosts, and protected apps (edit)"
         echo "  ter toggle    tmux|banner|status"
         echo "  ter tmux      Set up optional tmux tabs (enable | disable)"
         echo "  ter theme     Switch eye-preserving themes ('ter theme next' rotates)"
@@ -572,13 +579,13 @@ EOF
         g_name=$(git config --global user.name 2>/dev/null)
         g_email=$(git config --global user.email 2>/dev/null)
         if [ -z "$g_name" ]; then
-            read -p "git user.name: " g_name
+            _ter_prompt "git user.name: " g_name
             [ -n "$g_name" ] && git config --global user.name "$g_name"
         else
             echo "✓ git user.name=$g_name"
         fi
         if [ -z "$g_email" ]; then
-            read -p "git user.email: " g_email
+            _ter_prompt "git user.email: " g_email
             [ -n "$g_email" ] && git config --global user.email "$g_email"
         else
             echo "✓ git user.email=$g_email"
@@ -586,7 +593,7 @@ EOF
 
         # SSH key.
         if [ ! -f "$HOME/.ssh/id_ed25519" ]; then
-            read -p "Generate ed25519 SSH key? [Y/n] " yn
+            _ter_prompt "Generate ed25519 SSH key? [Y/n] " yn
             case "$yn" in
                 ""|[Yy]*) ssh-keygen -t ed25519 -C "${g_email:-termux}" -f "$HOME/.ssh/id_ed25519" -N "";;
             esac
@@ -597,7 +604,7 @@ EOF
         # GitHub auth.
         if command -v gh >/dev/null 2>&1; then
             if ! gh auth status >/dev/null 2>&1; then
-                read -p "Run 'gh auth login' now? [Y/n] " yn
+                _ter_prompt "Run 'gh auth login' now? [Y/n] " yn
                 case "$yn" in ""|[Yy]*) gh auth login;; esac
             else
                 echo "✓ gh authenticated"
@@ -614,6 +621,20 @@ EOF
             echo "→ created $sec_file — edit to fill in values"
         else
             echo "✓ secrets file: $sec_file"
+        fi
+
+        # Per-device profile.
+        local profile="$sec_dir/profile.conf" p_name p_remote
+        if [ ! -f "$profile" ]; then
+            _ter_prompt "Your name for the welcome screen (optional): " p_name
+            _ter_prompt "Default SSH host for sync (optional): " p_remote
+            mkdir -p "$sec_dir"
+            printf 'MY_NAME=%s\nTER_REMOTE=%s\nTER_REMOTE_HOSTS=%s\nTER_PROTECTED_APPS=\n' "$p_name" "$p_remote" "$p_remote" > "$profile"
+            chmod 600 "$profile"
+            _ter_load_profile
+            echo "→ created $profile"
+        else
+            echo "✓ profile: $profile"
         fi
 
         echo -e "\n  \033[1;32m✓ Wizard done.\033[0m Open a new shell or run 're'.\n"
@@ -635,7 +656,7 @@ EOF
         echo -e "\n\033[1;36m  🔐 TER Perms — foreground unlock for widget/shortcut taps\033[0m"
         echo -e "\033[1;36m  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
         echo -e "  Widget shortcuts (~/.shortcuts/) can only open Termux in the"
-        echo -e "  foreground if BOTH of these are granted:"
+        echo -e "  foreground if these are granted:"
         echo ""
         echo -e "  \033[1;33m1) Android: Display over other apps\033[0m"
         echo -e "     Bypasses Background Activity Launch (BAL) restrictions."
@@ -643,31 +664,56 @@ EOF
         am start -a android.settings.action.MANAGE_OVERLAY_PERMISSION -d package:com.termux >/dev/null 2>&1 \
             || am start -a android.settings.action.MANAGE_OVERLAY_PERMISSION >/dev/null 2>&1
         echo ""
-        read -p "  Press Enter after granting overlay permission... " _
+        _ter_prompt "  Press Enter after granting overlay permission... " _
         echo ""
-        echo -e "  \033[1;33m2) ColorOS: Allow background pop-up / start\033[0m"
-        echo -e "     ColorOS/OxygenOS adds a second BAL wall on top of Google's."
-        echo -e "     → in Termux app details: \033[1;37mManage permissions\033[0m →"
-        echo -e "       \033[1;37mAllow background activities\033[0m (name varies by OS version)."
-        am start -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:com.termux >/dev/null 2>&1
-        echo ""
-        read -p "  Press Enter after configuring background start... " _
-        echo ""
-        echo -e "  \033[1;33m3) Battery optimization: don't optimize Termux\033[0m"
-        echo -e "     Prevents ColorOS from killing Termux mid-tap. Without this,"
+        local perm_step=2 perm_brand
+        perm_brand=$(getprop ro.product.brand 2>/dev/null | tr '[:upper:]' '[:lower:]')
+        case "$perm_brand" in
+            oneplus|oppo|realme)
+                echo -e "  \033[1;33m2) ColorOS: Allow background pop-up / start\033[0m"
+                echo -e "     ColorOS/OxygenOS adds a second BAL wall on top of Google's."
+                echo -e "     → in Termux app details: \033[1;37mManage permissions\033[0m →"
+                echo -e "       \033[1;37mAllow background activities\033[0m (name varies by OS version)."
+                am start -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:com.termux >/dev/null 2>&1
+                echo ""
+                _ter_prompt "  Press Enter after configuring background start... " _
+                echo ""
+                perm_step=3
+                ;;
+        esac
+        echo -e "  \033[1;33m${perm_step}) Battery optimization: don't optimize Termux\033[0m"
+        echo -e "     Prevents the OS from killing Termux mid-tap. Without this,"
         echo -e "     widget taps land on a dead process and no-op silently."
         am start -a android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS >/dev/null 2>&1
         echo ""
-        read -p "  Press Enter after whitelisting Termux from battery optimization... " _
+        _ter_prompt "  Press Enter after whitelisting Termux from battery optimization... " _
         echo ""
-        echo -e "  \033[1;33m4) Notification permission (Android 13+)\033[0m"
+        echo -e "  \033[1;33m$((perm_step + 1))) Notification permission (Android 13+)\033[0m"
         echo -e "     Termux:Widget uses a foreground service that needs a"
         echo -e "     notification channel. Missing = service can't start."
         am start -a android.settings.APP_NOTIFICATION_SETTINGS --es android.provider.extra.APP_PACKAGE com.termux >/dev/null 2>&1
         echo ""
-        echo -e "  \033[1;32m✓ With all four granted, widget taps reliably foreground Termux\033[0m"
+        echo -e "  \033[1;32m✓ With these granted, widget taps reliably foreground Termux\033[0m"
         echo -e "  \033[1;32m  and background \`am start\`/service calls succeed.\033[0m"
         echo ""
+        return
+    fi
+
+    # Per-device name, hosts, and protected apps.
+    if [ "$1" = "profile" ]; then
+        local profile="$HOME/.config/ter/profile.conf"
+        if [ "${2:-}" = "edit" ] && [ "$#" -eq 2 ]; then
+            if [ ! -f "$profile" ]; then
+                printf 'MY_NAME=\nTER_REMOTE=\nTER_REMOTE_HOSTS=\nTER_PROTECTED_APPS=\n' > "$profile"
+                chmod 600 "$profile"
+            fi
+            ${EDITOR:-nano} "$profile" && _ter_load_profile
+        elif [ -f "$profile" ]; then
+            echo "$profile"
+            cat "$profile"
+        else
+            echo "No profile yet. Run: ter wizard, or ter profile edit"
+        fi
         return
     fi
 
@@ -883,7 +929,7 @@ EOF
         echo ""
         echo "  [R] Rotate to next theme"
         echo ""
-        read -p "Select theme [C-N/R]: " choice
+        _ter_prompt "Select theme [C-N/R]: " choice
         case "$choice" in
             R|r)
                 _ter_theme_next

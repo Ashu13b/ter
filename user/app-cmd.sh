@@ -17,7 +17,7 @@ app() {
         echo "  app open <pkg>                 Launch app on device screen"
         echo ""
         echo "Examples:"
-        echo "  app audit netmirror             Audit NetMirror security & permissions"
+        echo "  app audit chrome                Audit an app's security & permissions"
         echo "  app audit app.apk               Audit APK file before installing"
         echo "  app install                     Interactive APK file browser from ~/Download"
         echo "  app install myapp.apk           Install specific APK"

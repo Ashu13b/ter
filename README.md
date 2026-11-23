@@ -123,11 +123,11 @@ Your touch keyboard has a custom extra-keys row with popups (swipe up on a key t
 | **DRAWER** | KEYBOARD | Tap: Open side drawer / Swipe up: Toggle software keyboard |
 | **TAB** | SHIFT TAB | Standard tab completion |
 | **CTRL** | ALT | Terminal Control/Alt modifiers |
-| **~** | `lcl2lan` | Auto-trigger local network bridge tunnel |
+| **~** | `\|` | Pipe character |
 | **ESC** | `CTRL c` | Cancel/Exit running process |
-| **/** | `exit` | Close active terminal session |
-| **ssh** | `portal` | Tap: Connect to server `ubu` / Swipe: Open Nexus Portal |
-| **PASTE** | `clear` | Tap: Paste clipboard / Swipe: Clear screen |
+| **/** | `ter` | Open the TER control panel |
+| **cl** | `exit` | Tap: Clear screen / Swipe: Close session |
+| **p** | `ter help` | Tap: Paste clipboard / Swipe: Show commands |
 | **← / ↓ / →** | HOME / UP / END | Cursor navigation & command history |
 
 ---
@@ -273,6 +273,18 @@ Walks through storage permission, git identity, SSH key, `gh auth login`, and sc
 `secrets.template` lists expected env-var names. Copy to `~/.config/ter/secrets.env` (auto-done by `ter wizard`), fill in values; `core/01-config.sh` sources it each shell. The live file is gitignored.
 
 Then reload your terminal or run `re`.
+
+---
+
+## 👤 Personal Profile
+
+TER ships with no personal values. Each phone keeps its own in `~/.config/ter/`, outside git:
+
+- `profile.conf`: your name, default SSH host, known hosts, and extra apps `optimize` must protect. Set it with `ter wizard` or `ter profile edit`.
+- `aliases.local.sh`: personal aliases, managed by `alm`.
+- `termux.properties`: optional personal keyboard that replaces the default.
+
+Copy these files to another phone to reproduce your setup. Keep secrets and SSH keys out of the repo.
 
 ---
 

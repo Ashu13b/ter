@@ -37,7 +37,7 @@ if [ -n "${BASH_VERSION:-}" ]; then
                 return 0
                 ;;
             sync|sync-phone)
-                local hosts="ubu oracle my-tablet"
+                local hosts="${TER_REMOTE_HOSTS:-${TNL_REMOTE:-}}"
                 if [ -f "$HOME/.ssh/config" ]; then
                     hosts=$(grep -E '^Host ' "$HOME/.ssh/config" | grep -v '\*' | awk '{$1=""; print $0}')
                 fi
@@ -56,7 +56,7 @@ elif [ -n "${ZSH_VERSION:-}" ]; then
             'switch:Switch active session to specified account'
             'next:Rotate to next saved account (round-robin)'
             'rm:Remove a saved account profile'
-            'sync:Sync all saved accounts to remote host (default: ubu)'
+            'sync:Sync all saved accounts to remote host (default: TER_REMOTE)'
             'sync-phone:Sync all saved accounts to remote host'
         )
         if (( CURRENT == 2 )); then

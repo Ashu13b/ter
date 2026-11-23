@@ -51,6 +51,30 @@ PY
     fi
 }
 
+check_profile() {
+    local test_home shell
+    test_home=$(mktemp -d "${TMPDIR:-/tmp}/ter-profile.XXXXXX") || { fail "could not create profile test directory"; return; }
+    mkdir -p "$test_home/fresh/.config/ter" "$test_home/set/.config/ter"
+    printf 'MY_NAME=Test User\nTER_REMOTE=srv1\nTER_REMOTE_HOSTS=srv1 srv2\nTER_PROTECTED_APPS=com.example.keep\n' > "$test_home/set/.config/ter/profile.conf"
+    for shell in bash zsh; do
+        command -v "$shell" >/dev/null 2>&1 || continue
+        if ! HOME="$test_home/fresh" TEST_REPO="$REPO" "$shell" -c 'source "$TEST_REPO/core/01-config.sh"; [ -z "$MY_NAME" ] && [ -z "$TNL_REMOTE" ] && [ -z "$TER_PROTECTED_APPS" ]' \
+            || ! HOME="$test_home/set" TEST_REPO="$REPO" "$shell" -c 'source "$TEST_REPO/core/01-config.sh"; [ "$MY_NAME" = "Test User" ] && [ "$TNL_REMOTE" = srv1 ] && [ "$TER_REMOTE_HOSTS" = "srv1 srv2" ]'; then
+            fail "profile loading ($shell)"
+            rm -rf "$test_home"
+            return
+        fi
+    done
+    if HOME="$test_home/set" PYTHONPATH="$REPO/user" python3 -c 'from adb_common import protected_packages as p; raise SystemExit(0 if "com.example.keep" in p() and "com.termux" in p() else 1)' \
+        && HOME="$test_home/fresh" PYTHONPATH="$REPO/user" python3 -c 'from adb_common import protected_packages as p; raise SystemExit(0 if "com.example.keep" not in p() else 1)' \
+        && ! HOME="$test_home/fresh" env -u TNL_REMOTE -u AGY_SYNC_HOST python3 "$REPO/user/agy-account.py" sync >/dev/null 2>&1; then
+        echo "  [ ok ] per-device profile"
+    else
+        fail "per-device profile"
+    fi
+    rm -rf "$test_home"
+}
+
 check_isolated_install() {
     local test_home
     test_home=$(mktemp -d "${TMPDIR:-/tmp}/ter-install.XXXXXX") || { fail "could not create install test directory"; return; }
@@ -287,7 +311,7 @@ check_optional_defaults() {
         shopt -s expand_aliases
         rm -f "$HOME/.config/ter/aliases.local.sh"
         source "$TEST_REPO/user/aliases.sh" || exit 1
-        alias kocr-app >/dev/null 2>&1 && exit 1
+        alias ter-smoke-local >/dev/null 2>&1 && exit 1
         mkdir -p "$HOME/.config/ter"
         echo "alias ter-smoke-local=true" > "$HOME/.config/ter/aliases.local.sh"
         source "$TEST_REPO/user/aliases.sh" || exit 1
@@ -881,8 +905,8 @@ check_agy_account() {
 
     # Test parse_host_port behavior and command injection protection
     local parsed_host
-    parsed_host=$(python3 -c "import sys; sys.path.insert(0, '$REPO/user'); from importlib.machinery import SourceFileLoader; mod = SourceFileLoader('agy', '$REPO/user/agy-account.py').load_module(); print(mod.parse_host_port('')[0], mod.parse_host_port('myhost:2222')[1])" 2>/dev/null)
-    if [ "$parsed_host" != "ubu 2222" ]; then
+    parsed_host=$(TNL_REMOTE=myserver AGY_SYNC_HOST= python3 -c "import sys; sys.path.insert(0, '$REPO/user'); from importlib.machinery import SourceFileLoader; mod = SourceFileLoader('agy', '$REPO/user/agy-account.py').load_module(); print(mod.parse_host_port('')[0], mod.parse_host_port('myhost:2222')[1])" 2>/dev/null)
+    if [ "$parsed_host" != "myserver 2222" ]; then
         fail "agy-account host/port parsing"
         rm -rf "$test_dir"
         return
@@ -894,12 +918,12 @@ import sys; sys.path.insert(0, '$REPO/user')
 from importlib.machinery import SourceFileLoader
 mod = SourceFileLoader('agy', '$REPO/user/agy-account.py').load_module()
 try:
-    mod.parse_host_port('ubu; bad')
+    mod.parse_host_port('myserver; bad')
     print('FAIL_HOST')
 except ValueError:
     pass
 try:
-    mod.parse_host_port('ubu', port_override='bad_port')
+    mod.parse_host_port('myserver', port_override='bad_port')
     print('FAIL_PORT')
 except ValueError:
     pass
@@ -1012,6 +1036,7 @@ check_ai_diagnostics() {
 echo "TER smoke test — $REPO"
 check_syntax
 check_command_list
+check_profile
 check_isolated_install
 check_tmux_opt_in
 check_optional_defaults

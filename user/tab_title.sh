@@ -73,8 +73,14 @@ _ter_icon_for_env() {
     local target_lower
     target_lower=$(printf '%s' "$target" | tr '[:upper:]' '[:lower:]')
 
+    # The profile's default remote is a server, whatever it is named.
+    if [ -n "${TNL_REMOTE:-}" ] && [ "${target_lower#ssh:}" = "$(printf '%s' "$TNL_REMOTE" | tr '[:upper:]' '[:lower:]')" ]; then
+        echo "☁️"
+        return
+    fi
+
     case "$target_lower" in
-        *oracle*|*ubu*|*cld*|*cloud*|*vps*|*aws*|*gcp*|*oci*|*server*)
+        *oracle*|*ubuntu*|*cld*|*cloud*|*vps*|*aws*|*gcp*|*oci*|*server*)
             echo "☁️"
             ;;
         *laptop*|*pc*|*desktop*|*mac*|*book*|*thinkpad*|*workstation*)
@@ -89,7 +95,7 @@ _ter_icon_for_env() {
         ssh*)
             local host="${target_lower#ssh:}"
             case "$host" in
-                *oracle*|*ubu*|*cld*|*cloud*|*vps*|*aws*|*gcp*|*oci*|*server*)
+                *oracle*|*ubuntu*|*cld*|*cloud*|*vps*|*aws*|*gcp*|*oci*|*server*)
                     echo "☁️"
                     ;;
                 *laptop*|*pc*|*desktop*|*mac*|*book*|*thinkpad*|*workstation*)

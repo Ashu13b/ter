@@ -667,7 +667,7 @@ def trigger_agy_account_save():
         try:
             print("\n💾 Auto-saving token to agy-account profiles...")
             subprocess.run([sys.executable, str(agy_script), "save"])
-            print("💡 Tip: Run 'agy-account sync ubu' to synchronize profiles with your VM.\n")
+            print("💡 Tip: Run 'agy-account sync <host>' to synchronize profiles with your VM.\n")
         except Exception:
             pass
 
@@ -979,7 +979,7 @@ def run_airlink(argv: list[str]) -> int:
         description="AirLink: Universal cross-device auth bridge & terminal URL toolkit",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("args", nargs="*", help="Node and/or command to execute (e.g. agy, ubu agy, gh auth)")
+    parser.add_argument("args", nargs="*", help="Node and/or command to execute (e.g. agy, myserver agy, gh auth)")
     parser.add_argument("--qr", action="store_true", help="Render OAuth QR code directly in terminal (skip web gateway)")
     parser.add_argument("--open", action="store_true", help="Open captured URL in local phone browser")
     parser.add_argument("--clip", action="store_true", help="Silently copy captured URL to Android clipboard")
@@ -1002,7 +1002,7 @@ def run_airlink(argv: list[str]) -> int:
         print("  airlink agy                 Run agy CLI with AirLink")
         print("  airlink qr agy              Direct QR code sign-in for Phone B")
         print("  airlink login agy           Sign in with a new Google account")
-        print("  airlink ubu agy             Run on remote node 'ubu'")
+        print("  airlink myserver agy        Run on remote node 'myserver'")
         print("  airlink gh auth login       GitHub device flow across phones")
         print("  airlink --open <cmd>        Open captured URL directly on phone browser")
         print("\nStandalone Tools:")

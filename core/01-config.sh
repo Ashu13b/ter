@@ -1,10 +1,31 @@
 export TER_VERSION="1.5"
-export TNL_REMOTE="ubu"
 
 # Shell Identity
-export MY_NAME="Ashish Yadav"
 [ -n "${ZSH_VERSION:-}" ] && export CURRENT_SHELL="zsh"
 [ -n "${BASH_VERSION:-}" ] && export CURRENT_SHELL="bash"
+
+# Per-device identity and hosts. Parsed as data, never executed as shell code.
+_ter_load_profile() {
+    local profile="$HOME/.config/ter/profile.conf" key value
+    MY_NAME=""
+    TNL_REMOTE=""
+    TER_REMOTE_HOSTS=""
+    TER_PROTECTED_APPS=""
+    if [ -f "$profile" ]; then
+        while IFS='=' read -r key value || [ -n "$key" ]; do
+            value="${value%\"}"
+            value="${value#\"}"
+            case "$key" in
+                MY_NAME) MY_NAME="$value" ;;
+                TER_REMOTE) TNL_REMOTE="$value" ;;
+                TER_REMOTE_HOSTS) TER_REMOTE_HOSTS="$value" ;;
+                TER_PROTECTED_APPS) TER_PROTECTED_APPS="$value" ;;
+            esac
+        done < "$profile"
+    fi
+    export MY_NAME TNL_REMOTE TER_REMOTE_HOSTS TER_PROTECTED_APPS
+}
+_ter_load_profile
 
 # Termux DNS resolver + Google API hosts healing (and the stale-IP refresh) lives
 # in core/net_heal.sh, which the loader sources right after this module and which

@@ -11,6 +11,8 @@ All notable changes to TER are documented here.
   `agy-ls`, `agy-next`, and `kill-all-bg` aliases.
 
 ### Fixed
+- `scan net` no longer falls back to a hardcoded network.
+- `ter wizard` and `ter perms` prompts now work in Zsh.
 - `alm add` and `alm edit` now use `~/.config/ter/aliases.local.sh`, so aliases
   survive reinstalls.
 - `optimize` and `app audit` no longer use the undefined `TER_REPO` variable.
@@ -35,7 +37,9 @@ All notable changes to TER are documented here.
 - `agy` is only auto-installed when the `ai` bundle is selected.
 - The active theme name is stored in `~/.config/ter/prompt_colors.sh`, so
   `ter theme next`, `ter info`, and the dashboard work without tmux.
-- Personal aliases (`kocr-app`, `kocr-res`, `literm`) moved out of the defaults.
+- **De-personalized**: names, SSH hosts, protected apps, and keyboard macros moved
+  to per-device files (`profile.conf`, `termux.properties`). See `ter profile`.
+- Personal aliases moved out of the defaults.
   `user/aliases.sh` now sources `~/.config/ter/aliases.local.sh` when present.
 
 ## [1.5] — 2026-08-22

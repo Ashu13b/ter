@@ -10,6 +10,7 @@ import os
 import re
 import subprocess
 import zipfile
+from adb_common import protected_packages
 import hashlib
 
 C_RESET = "\033[0m"
@@ -351,7 +352,7 @@ def audit_apk(apk_path):
 
     # 7. Actionable Recommendation
     print(f"\n{C_BOLD}💡 Efficiency & Action Recommendation:{C_RESET}")
-    if pkg_name in ["com.termux", "com.whatsapp", "dev.expeei.literm", "org.kaggle.platform", "org.telegram.messenger"]:
+    if pkg_name in protected_packages():
         print(f"  • Recommendation    : {C_GREEN}KEEP UNRESTRICTED (Protected Essential Tool){C_RESET}")
         print(f"    ↳ Already exempted from Doze & Standby limits to ensure fast execution.")
     elif res.get("running") and res.get("pss_mb", 0) > 250:

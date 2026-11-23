@@ -28,7 +28,7 @@ if [ -n "${BASH_VERSION:-}" ]; then
         local cur prev
         cur="${COMP_WORDS[COMP_CWORD]}"
         prev="${COMP_WORDS[COMP_CWORD-1]}"
-        local nodes="ubu oracle my-tablet"
+        local nodes="${TER_REMOTE_HOSTS:-${TNL_REMOTE:-}}"
         if [ -f "$HOME/.ssh/config" ]; then
             nodes=$(grep -E '^Host ' "$HOME/.ssh/config" | grep -v '\*' | awk '{$1=""; print $0}')
         fi

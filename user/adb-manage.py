@@ -1,6 +1,6 @@
 import subprocess, sys, re, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from adb_common import get_adb_device
+from adb_common import get_adb_device, protected_packages
 
 def make_link(url, text):
     return f"\033]8;;{url}\033\\{text}\033]8;;\033\\"
@@ -198,11 +198,8 @@ CRITICAL_PATTERNS = [
     r"clock", r"alarm", r"calendar",
     r"launcher",
     r"termux",
-    r"kaggle",
-    r"literm",
     r"browser",
     r"chrome",
-    r"openscrape",
     r"maps",
     r"gearhead",
     r"projection"
@@ -223,13 +220,15 @@ def classify_package(pkg):
                 return "Calendar"
             elif "launcher" in pattern:
                 return "Launcher"
-            elif any(p in pattern for p in ["kaggle", "termux", "literm"]):
+            elif "termux" in pattern:
                 return "Developer/Core Tool"
-            elif any(p in pattern for p in ["browser", "chrome", "openscrape"]):
+            elif any(p in pattern for p in ["browser", "chrome"]):
                 return "Web Browser"
             elif any(p in pattern for p in ["maps", "gearhead", "projection"]):
                 return "Navigation/Auto"
             return "System/Core Utility"
+    if pkg in protected_packages():
+        return "Protected App"
     return "Safe to Disable"
 
 def autostart_menu():

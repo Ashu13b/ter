@@ -9,10 +9,8 @@ try:
     matches = re.findall(r'inet\s+(10\.\d+\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[0-1])\.\d+\.\d+|192\.168\.\d+\.\d+)', out)
     if matches:
         print('.'.join(matches[0].split('.')[:-1]) + '.0/24')
-    else:
-        print('10.225.222.0/24')
-except:
-    print('10.225.222.0/24')
+except Exception:
+    pass
 " 2>/dev/null
 }
 
@@ -40,6 +38,10 @@ scan() {
 
     case "$cmd" in
         "net")
+            if [ -z "$subnet" ]; then
+                echo "scan: could not detect a local network. Connect to Wi-Fi or a hotspot." >&2
+                return 1
+            fi
             style_header "DEVICE DISCOVERY ($subnet)"
             echo -e "${C_CYAN}[ACTION]${C_RESET} Probing all nodes..."
             local res=$(nmap -Pn -p 22,80,443,8080,8082 -T4 --max-rtt-timeout 200ms "$subnet" | grep "Nmap scan report" | awk '{print $NF}' | tr -d '()')

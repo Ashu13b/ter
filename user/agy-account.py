@@ -214,8 +214,10 @@ def rotate():
 
 
 def parse_host_port(target=None, port_override=None):
-    default_host = os.environ.get("AGY_SYNC_HOST") or os.environ.get("TNL_REMOTE") or "ubu"
+    default_host = os.environ.get("AGY_SYNC_HOST") or os.environ.get("TNL_REMOTE") or ""
     target_str = (target or default_host).strip()
+    if not target_str:
+        raise ValueError("No remote host. Pass one, or set TER_REMOTE in ~/.config/ter/profile.conf")
     host = target_str
     port = port_override
 
@@ -362,14 +364,14 @@ def cmd_list():
 
 
 def print_help():
-    default_host = os.environ.get("AGY_SYNC_HOST") or os.environ.get("TNL_REMOTE") or "ubu"
+    default_host = os.environ.get("AGY_SYNC_HOST") or os.environ.get("TNL_REMOTE") or ""
     print("Usage:")
     print("  agy-account list                 List all saved accounts & active status")
     print("  agy-account save [alias]         Save current session (defaults to 2-letter email prefix, or custom alias)")
     print("  agy-account switch <alias/email> Switch active session to specified account")
     print("  agy-account next                 Rotate to next saved account (round-robin)")
     print("  agy-account rm <alias>           Remove a saved account profile")
-    print(f"  agy-account sync [host] [-p port] Sync accounts & tool to remote host (default: {default_host})")
+    print(f"  agy-account sync [host] [-p port] Sync accounts & tool to remote host (default: {default_host or 'none set'})")
 
 
 def main():

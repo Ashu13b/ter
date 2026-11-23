@@ -667,7 +667,11 @@ if [ -f "$REPO_DIR/extras/opencode-runner.sh" ]; then
 fi
 
 
-if [ -f "$REPO_DIR/termux.properties" ]; then
+# A per-device keyboard in ~/.config/ter overrides the generic default.
+if [ -f "$HOME/.config/ter/termux.properties" ]; then
+    cp "$HOME/.config/ter/termux.properties" "$HOME/.termux/termux.properties"
+    success "Per-device keyboard layout deployed."
+elif [ -f "$REPO_DIR/termux.properties" ]; then
     cp "$REPO_DIR/termux.properties" "$HOME/.termux/termux.properties"
     success "Keyboard layout deployed."
 fi

@@ -1,6 +1,6 @@
 import subprocess, sys, re, os, json, time, importlib, threading
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from adb_common import get_adb_device, run_adb as _run_adb
+from adb_common import get_adb_device, protected_packages, run_adb as _run_adb
 
 TASK_FILE = os.path.expanduser("~/.termux/bg_tasks.json")
 LOG_DIR = os.path.expanduser("~/.termux/bg_logs")
@@ -286,14 +286,7 @@ def adaptive_tiered_optimization(dry_run=False):
     adb_m = get_adb_manage()
     pkgs = adb_m.get_third_party_packages() if adb_m else []
 
-    protected = {
-        "com.termux", "com.termux.api", "com.termux.widget",
-        "com.whatsapp", "org.kaggle.platform",
-        "dev.expeei.literm", "org.telegram.messenger",
-        "org.openscrape.browser", "com.android.chrome",
-        "com.google.android.inputmethod.latin", "org.pocketworkstation.pckeyboard",
-        "com.google.android.apps.maps", "com.google.android.projection.gearhead"
-    }
+    protected = protected_packages()
 
     tier_1_speed = []   # High usage: Speed-profile AOT compiled + Active Standby
     tier_2_normal = []  # Moderate usage: Working set
@@ -359,14 +352,7 @@ def purge_background_apps():
         return
     adb_m = get_adb_manage()
     pkgs = set(adb_m.get_third_party_packages()) if adb_m else set()
-    protected = {
-        "com.termux", "com.termux.api", "com.termux.widget",
-        "com.whatsapp", "org.kaggle.platform",
-        "dev.expeei.literm", "org.telegram.messenger",
-        "org.openscrape.browser", "com.android.chrome", "com.heytap.browser",
-        "com.google.android.apps.maps", "com.google.android.projection.gearhead"
-    }
-    protected.update({"com.google.android.inputmethod.latin", "org.pocketworkstation.pckeyboard"})
+    protected = protected_packages()
 
     # Heavy non-essential system apps safe to kill
     killable_sys = {
@@ -457,7 +443,7 @@ def purge_background_apps():
     if mem_after_kb > 0:
         print(f"\033[1;35m│\033[0m  Current Available RAM:        \033[1;36m{mem_after_kb / 1024.0 / 1024.0:.2f} GB\033[0m                                 \033[1;35m│\033[0m")
     print("\033[1;35m├────────────────────────────────────────────────────────────────────────┤\033[0m")
-    print("\033[1;35m│\033[0m  🛡️  Safe: Termux, WhatsApp, Kaggle, LiteRM, Browser, Telegram, Keys    \033[1;35m│\033[0m")
+    print("\033[1;35m│\033[0m  🛡️  Safe: Termux, WhatsApp, Maps, Auto, Browser, Telegram, Keys        \033[1;35m│\033[0m")
     print("\033[1;35m└────────────────────────────────────────────────────────────────────────┘\033[0m\n")
 
 def get_wake_lock_status(device=None):
@@ -845,7 +831,7 @@ def print_help():
     print()
     print("\033[1mExamples:\033[0m")
     print("  optimize tier")
-    print("  optimize allow whatsapp telegram obsidian kaggle")
+    print("  optimize allow whatsapp telegram obsidian chrome")
     print("  optimize restrict swiggy flipkart zomato")
     print("  optimize purge")
     print("  optimize info")
