@@ -4,6 +4,15 @@ All notable changes to TER are documented here.
 
 ## [Unreleased]
 
+### Added
+- `install.sh` now sets up Zsh on a new phone: default shell, Oh My Zsh,
+  autosuggestions, syntax highlighting, and Nord colors. Existing choices are
+  kept. `~/.config/ter/font.ttf` and `colors.properties` fill in only when the
+  phone has none, and no default font ships.
+- `ter profile export` and `ter profile import` move personal files and
+  secrets between phones in a passphrase-encrypted archive. `gnupg` is now a
+  core package.
+
 ### Removed
 - `ter sync`, `user/opencode.sh` (use the installed `opencode` launcher),
   `extras/install-claude.sh` (use `ter install-ai claude`), `.context.md`,

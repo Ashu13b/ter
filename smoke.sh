@@ -7,6 +7,7 @@ REPO="$(cd "$(dirname "$0")" && pwd)"
 EXPECT="re cls scan adbcon optimize tabname apps ter dvop adb-apk codext app agy-account airlink url-heal qr auth-code myip mylan mydata mypub rsyn"
 FAIL=0
 SMOKE_OUTPUT=$(mktemp "${TMPDIR:-/tmp}/ter-smoke.XXXXXX") || exit 1
+export TER_SKIP_OMZ=1
 trap 'rm -f "$SMOKE_OUTPUT"' EXIT
 
 fail() {
@@ -73,6 +74,50 @@ check_profile() {
         fail "per-device profile"
     fi
     rm -rf "$test_home"
+}
+
+check_profile_transfer() {
+    local test_home shell
+    gpg --version >/dev/null 2>&1 || { echo "  [skip] profile export/import (gpg unavailable)"; return; }
+    for shell in bash zsh; do
+        command -v "$shell" >/dev/null 2>&1 || continue
+        test_home=$(mktemp -d "${TMPDIR:-/tmp}/ter-pt.XXXXXX") || { fail "could not create profile transfer directory"; return; }
+        if HOME="$test_home" TEST_REPO="$REPO" TER_SKIP_RELOAD=1 "$shell" -c '
+            source "$TEST_REPO/core/01-config.sh"
+            source "$TEST_REPO/user/ter_cmd.sh"
+            a="$HOME/old/.config/ter"; mkdir -p "$a" "$HOME/out" "$HOME/.config/ter" "$HOME/.termux"
+            printf "MY_NAME=Moved\n" > "$HOME/.config/ter/profile.conf"
+            printf "API_KEY=smoke-plaintext-marker\n" > "$HOME/.config/ter/secrets.env"
+            printf "font-data\n" > "$HOME/.config/ter/font.ttf"
+            printf "stray\n" > "$HOME/.config/ter/not-exported"
+            ter profile -h >/dev/null && [ ! -e "$HOME/out/p.gpg" ] || exit 11
+            printf "short\nshort\n" | ter profile export "$HOME/out/p.gpg" >/dev/null 2>&1 && exit 12
+            printf "passphrase1\npassphrase1\n" | ter profile export "$HOME/out/p.gpg" >/dev/null 2>&1 || exit 13
+            grep -q smoke-plaintext-marker "$HOME/out/p.gpg" && exit 14
+            printf "passphrase1\npassphrase1\n" | ter profile export "$HOME/out/p.gpg" >/dev/null 2>&1 && exit 15
+            printf "MY_NAME=Local\n" > "$HOME/.config/ter/profile.conf"
+            printf "wrong-passphrase\n" | ter profile import "$HOME/out/p.gpg" >/dev/null 2>&1 && exit 16
+            grep -q Local "$HOME/.config/ter/profile.conf" || exit 17
+            rm -f "$HOME/.config/ter/secrets.env" "$HOME/.config/ter/font.ttf"
+            ter profile import "$HOME/out/p.gpg" < <(printf "passphrase1\n") >/dev/null 2>&1 || exit 18
+            grep -q Moved "$HOME/.config/ter/profile.conf" || exit 19
+            grep -q smoke-plaintext-marker "$HOME/.config/ter/secrets.env" || exit 20
+            [ "$(cat "$HOME/.termux/font.ttf")" = font-data ] || exit 21
+            grep -q Local "$HOME"/.config/ter/backups/profile_import_*/profile.conf || exit 22
+            [ "$MY_NAME" = Moved ] || exit 23
+            mkdir "$HOME/evil"; printf "x\n" > "$HOME/evil/evil.sh"
+            tar -czf - -C "$HOME/evil" evil.sh | gpg --batch --quiet --pinentry-mode loopback --passphrase passphrase1 --symmetric --output "$HOME/out/evil.gpg" || exit 24
+            printf "passphrase1\n" | ter profile import "$HOME/out/evil.gpg" >/dev/null 2>&1 && exit 25
+            [ ! -e "$HOME/.config/ter/evil.sh" ] || exit 26
+            exit 0
+        ' >/dev/null 2>&1; then
+            echo "  [ ok ] profile export/import ($shell)"
+        else
+            fail "profile export/import ($shell, step $?)"
+        fi
+        HOME="$test_home" gpgconf --kill gpg-agent >/dev/null 2>&1
+        rm -rf "$test_home"
+    done
 }
 
 check_isolated_install() {
@@ -167,6 +212,80 @@ check_isolated_install() {
         fail "malformed loader guard rejection"
     else
         echo "  [ ok ] malformed loader guard rejection"
+    fi
+    rm -rf "$test_home"
+}
+
+check_zsh_setup() {
+    local test_home base repo
+    test_home=$(mktemp -d "${TMPDIR:-/tmp}/ter-zsh.XXXXXX") || { fail "could not create zsh test directory"; return; }
+    base="$test_home/remote"
+    for repo in ohmyzsh/ohmyzsh zsh-users/zsh-autosuggestions zsh-users/zsh-syntax-highlighting; do
+        mkdir -p "$base/$repo.git"
+        git -C "$base/$repo.git" init -q
+        git -C "$base/$repo.git" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
+    done
+    run_zsh_install() {
+        HOME="$1" TER_SKIP_OMZ=0 TER_OMZ_GIT_BASE="$2" TER_SKIP_PKG=1 TER_SKIP_MOTD=1 TER_SKIP_RELOAD=1 TER_SKIP_HOOK=1 \
+            bash "$REPO/install.sh" >/dev/null 2>&1
+    }
+
+    mkdir -p "$test_home/fresh/.termux" "$test_home/fresh/storage"
+    if run_zsh_install "$test_home/fresh" "file://$base" \
+        && run_zsh_install "$test_home/fresh" "file://$base" \
+        && [ -d "$test_home/fresh/.oh-my-zsh/custom/plugins/zsh-autosuggestions/.git" ] \
+        && [ -d "$test_home/fresh/.oh-my-zsh/custom/plugins/zsh-syntax-highlighting/.git" ] \
+        && [ "$(readlink "$test_home/fresh/.termux/shell")" = "$(command -v zsh)" ] \
+        && cmp -s "$REPO/colors.properties" "$test_home/fresh/.termux/colors.properties" \
+        && [ ! -e "$test_home/fresh/.termux/font.ttf" ] \
+        && [ "$(grep -c '^# ── TER Zsh Setup ──$' "$test_home/fresh/.zshrc")" = 1 ] \
+        && [ "$(grep -n 'TER Zsh Setup' "$test_home/fresh/.zshrc" | head -1 | cut -d: -f1)" -lt "$(grep -n 'SHELL.D Modular Loader' "$test_home/fresh/.zshrc" | head -1 | cut -d: -f1)" ] \
+        && HOME="$test_home/fresh" zsh -n "$test_home/fresh/.zshrc"; then
+        echo "  [ ok ] fresh zsh setup"
+    else
+        fail "fresh zsh setup"
+    fi
+
+    mkdir -p "$test_home/kept/.termux" "$test_home/kept/.config/ter" "$test_home/kept/storage"
+    ln -s /bin/custom-shell "$test_home/kept/.termux/shell"
+    printf 'mine\n' > "$test_home/kept/.termux/font.ttf"
+    printf 'foreground=#111111\n' > "$test_home/kept/.termux/colors.properties"
+    printf 'export ZSH="$HOME/.oh-my-zsh"\n' > "$test_home/kept/.zshrc"
+    if run_zsh_install "$test_home/kept" "file://$test_home/missing" \
+        && [ "$(readlink "$test_home/kept/.termux/shell")" = /bin/custom-shell ] \
+        && [ "$(cat "$test_home/kept/.termux/font.ttf")" = mine ] \
+        && grep -q '#111111' "$test_home/kept/.termux/colors.properties" \
+        && ! grep -q 'TER Zsh Setup' "$test_home/kept/.zshrc" \
+        && [ ! -e "$test_home/kept/.oh-my-zsh" ]; then
+        echo "  [ ok ] existing shell setup kept, failed download tolerated"
+    else
+        fail "existing shell setup kept, failed download tolerated"
+    fi
+
+    mkdir -p "$test_home/custom/.termux" "$test_home/custom/storage"
+    printf 'setopt NO_BEEP\n' > "$test_home/custom/.zshrc"
+    if run_zsh_install "$test_home/custom" "file://$base" \
+        && ! grep -q 'TER Zsh Setup' "$test_home/custom/.zshrc" \
+        && grep -q 'SHELL.D Modular Loader' "$test_home/custom/.zshrc"; then
+        echo "  [ ok ] custom .zshrc not modified beyond loader"
+    else
+        fail "custom .zshrc not modified beyond loader"
+    fi
+
+    mkdir -p "$test_home/device/.termux" "$test_home/device/.config/ter" "$test_home/device/storage"
+    printf 'device-font\n' > "$test_home/device/.config/ter/font.ttf"
+    printf 'foreground=#222222\n' > "$test_home/device/.config/ter/colors.properties"
+    if run_zsh_install "$test_home/device" "file://$base" \
+        && [ "$(cat "$test_home/device/.termux/font.ttf")" = device-font ] \
+        && grep -q '#222222' "$test_home/device/.termux/colors.properties" \
+        && printf 'picked\n' > "$test_home/device/.termux/font.ttf" \
+        && printf 'foreground=#333333\n' > "$test_home/device/.termux/colors.properties" \
+        && run_zsh_install "$test_home/device" "file://$base" \
+        && [ "$(cat "$test_home/device/.termux/font.ttf")" = picked ] \
+        && grep -q '#333333' "$test_home/device/.termux/colors.properties"; then
+        echo "  [ ok ] per-device font and colors seed once"
+    else
+        fail "per-device font and colors seed once"
     fi
     rm -rf "$test_home"
 }
@@ -1037,7 +1156,9 @@ echo "TER smoke test — $REPO"
 check_syntax
 check_command_list
 check_profile
+check_profile_transfer
 check_isolated_install
+check_zsh_setup
 check_tmux_opt_in
 check_optional_defaults
 check_package_failure

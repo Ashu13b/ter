@@ -26,4 +26,3 @@ patch
 xxd
 dos2unix
 ed
-gnupg               # signing commits, secrets

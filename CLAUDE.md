@@ -48,12 +48,17 @@ Third-party projects register under `~/.shell.d/apps/<name>/` with a `manifest.j
 | `~/.local/bin/agy-account` | `install.sh` |
 | `~/.local/bin/{airlink,qr,url-heal,auth-code}` | `install.sh` |
 | `~/.termux/termux.properties` | `install.sh` |
+| `~/.termux/colors.properties` | `install.sh` (only when missing: `~/.config/ter/` copy, else repo default) |
+| `~/.termux/font.ttf` | `install.sh` (only when missing, from `~/.config/ter/font.ttf`) |
+| `~/.termux/shell` | `install.sh` (set to Zsh only when no shell is chosen) |
+| `~/.oh-my-zsh/` + autosuggestions, syntax-highlighting | `install.sh` (cloned only when missing) |
 | `~/.tmux.conf` (symlink, only when tmux is set up) | `install.sh`, `ter tmux enable` |
 | `~/.config/ter/tmux.conf` (only when tmux is set up) | `install.sh --tmux` or `ter tmux enable` (seeded once), `ter theme` |
 | `/data/data/com.termux/files/usr/etc/motd` | `install.sh` (only if writable) |
 | `$PREFIX/etc/resolv.conf` | `core/net_heal.sh` (only when no nameserver is configured) |
 | `$PREFIX/etc/hosts` | `core/net_heal.sh` (managed `TER net-heal` block, refreshed on TTL) |
 | `~/.bashrc`, `~/.zshrc` | `install.sh` (appends guarded loader once per file) |
+| `~/.zshrc` (Zsh setup block) | `install.sh` (added above the loader only when the file holds nothing else; `--skip-pkg` or `TER_SKIP_OMZ=1` skips the Oh My Zsh download) |
 
 ## Conventions worth knowing
 

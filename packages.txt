@@ -50,6 +50,9 @@ termux-am-socket    # required by termux-* commands
 # ── Editor ──
 nano                # default for alm edit
 
+# ── Encryption ──
+gnupg               # ter profile export/import, commit signing
+
 # ── Commands TER scripts call ──
 procps              # ps, kill, pgrep
 findutils

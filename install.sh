@@ -475,6 +475,9 @@ snapshot_aux_file() {
 snapshot_aux_file "$TARGET/.ter-repo"
 snapshot_aux_file "$TARGET/manifest.json"
 snapshot_aux_file "$HOME/.termux/termux.properties"
+snapshot_aux_file "$HOME/.termux/colors.properties"
+snapshot_aux_file "$HOME/.termux/font.ttf"
+snapshot_aux_file "$HOME/.termux/shell"
 snapshot_aux_file "$HOME/.tmux.conf"
 snapshot_aux_file "$HOME/.bashrc"
 snapshot_aux_file "$HOME/.zshrc"
@@ -676,6 +679,78 @@ elif [ -f "$REPO_DIR/termux.properties" ]; then
     success "Keyboard layout deployed."
 fi
 
+# Colors and font are seeded only when missing, so a later pick is never reverted.
+# No default font ships: Termux's built-in monospace is the safe fallback.
+if [ ! -e "$HOME/.termux/colors.properties" ]; then
+    if [ -f "$HOME/.config/ter/colors.properties" ]; then
+        cp "$HOME/.config/ter/colors.properties" "$HOME/.termux/colors.properties"
+        success "Personal colors restored."
+    elif [ -f "$REPO_DIR/colors.properties" ]; then
+        cp "$REPO_DIR/colors.properties" "$HOME/.termux/colors.properties"
+        success "Default colors deployed."
+    fi
+fi
+if [ ! -e "$HOME/.termux/font.ttf" ] && [ -f "$HOME/.config/ter/font.ttf" ]; then
+    cp "$HOME/.config/ter/font.ttf" "$HOME/.termux/font.ttf"
+    success "Personal font restored."
+fi
+
+# Zsh becomes the login shell only when none has been chosen.
+if [ ! -e "$HOME/.termux/shell" ] && [ ! -L "$HOME/.termux/shell" ] && command -v zsh >/dev/null 2>&1; then
+    ln -s "$(command -v zsh)" "$HOME/.termux/shell"
+    success "Zsh set as the default shell."
+fi
+
+# Clone to a stage path so an interrupted download is never treated as installed.
+_ter_clone_shell_addon() {
+    local repo="$1" dst="$2" stage="$2.ter-stage.$$"
+    [ -e "$dst" ] && return 0
+    mkdir -p "$(dirname "$dst")"
+    rm -rf "$stage"
+    if GIT_TERMINAL_PROMPT=0 git clone --quiet --depth 1 "${TER_OMZ_GIT_BASE:-https://github.com}/$repo.git" "$stage" >/dev/null 2>&1 \
+        && mv "$stage" "$dst"; then
+        success "Installed $repo."
+    else
+        rm -rf "$stage"
+        warn "Could not download $repo. Re-run install.sh when online."
+    fi
+    return 0
+}
+if [ "${TER_SKIP_OMZ:-${TER_SKIP_PKG:-0}}" != "1" ] && command -v git >/dev/null 2>&1; then
+    _ter_clone_shell_addon ohmyzsh/ohmyzsh "$HOME/.oh-my-zsh"
+    if [ -d "$HOME/.oh-my-zsh" ]; then
+        _ter_clone_shell_addon zsh-users/zsh-autosuggestions "$HOME/.oh-my-zsh/custom/plugins/zsh-autosuggestions"
+        _ter_clone_shell_addon zsh-users/zsh-syntax-highlighting "$HOME/.oh-my-zsh/custom/plugins/zsh-syntax-highlighting"
+    fi
+fi
+
+# Goes above the loader: plugins must load after .bashrc defines TER's widgets.
+# Only a .zshrc holding nothing but the TER loader receives it.
+ZSH_SETUP_BLOCK='# ── TER Zsh Setup ──
+export ZSH="$HOME/.oh-my-zsh"
+ZSH_AUTOSUGGEST_STRATEGY=(history completion)
+ZSH_AUTOSUGGEST_HISTORY_IGNORE="cd *"
+HISTFILE="$HOME/.zsh_history"
+HISTSIZE=50000
+SAVEHIST=10000
+setopt APPEND_HISTORY SHARE_HISTORY HIST_IGNORE_DUPS HIST_IGNORE_ALL_DUPS
+setopt HIST_SAVE_NO_DUPS HIST_REDUCE_BLANKS
+setopt AUTO_PARAM_SLASH AUTO_REMOVE_SLASH LIST_TYPES
+autoload -Uz compinit
+if [ -f "$HOME/.zcompdump-${HOST}-${ZSH_VERSION}" ]; then
+    compinit -C
+else
+    compinit
+fi
+[ -r "$ZSH/plugins/git/git.plugin.zsh" ] && source "$ZSH/plugins/git/git.plugin.zsh"
+[ -f "$HOME/.bashrc" ] && source "$HOME/.bashrc"
+[ -r "$ZSH/custom/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh" ] && \
+    source "$ZSH/custom/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh"
+[ -r "$ZSH/custom/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh" ] && \
+    source "$ZSH/custom/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
+# ── End TER Zsh Setup ──
+'
+
 if [ -f "$REPO_DIR/tmux.conf.template" ] && [ -f "$REPO_DIR/core/tmux_setup.sh" ]; then
     # Tmux ships in core with autostart off; --tmux turns autostart on.
     # 'ter theme' edits the runtime copy and the repo stays clean
@@ -747,6 +822,16 @@ if new == text:
 open(path, 'w').write(new)
 PY
 }
+
+[ -f "$HOME/.zshrc" ] || touch "$HOME/.zshrc"
+zshrc_stage="$aux_stage/zshrc-setup"
+cp "$HOME/.zshrc" "$zshrc_stage"
+strip_loader_blocks "$zshrc_stage" || true
+if ! grep -qvE '^[[:space:]]*(#|$)' "$zshrc_stage"; then
+    { printf '%s\n' "$ZSH_SETUP_BLOCK"; cat "$HOME/.zshrc"; } > "$zshrc_stage"
+    cat "$zshrc_stage" > "$HOME/.zshrc"
+    success "Zsh setup added to .zshrc"
+fi
 
 for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do
     # Fresh Termux may ship without an rc file; create one so the loader sticks.

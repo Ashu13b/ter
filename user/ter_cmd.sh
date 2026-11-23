@@ -13,6 +13,130 @@ _ter_safe_shortcut_name() {
     esac
 }
 
+# Only these names may enter or leave a profile archive.
+_ter_profile_files() {
+    printf '%s\n' profile.conf aliases.local.sh termux.properties colors.properties font.ttf secrets.env
+}
+
+_ter_profile_default_file() {
+    if [ -d "$HOME/storage/downloads" ] && [ -w "$HOME/storage/downloads" ]; then
+        printf '%s\n' "$HOME/storage/downloads/ter-profile.tgz.gpg"
+    else
+        printf '%s\n' "$HOME/ter-profile.tgz.gpg"
+    fi
+}
+
+# A partial package upgrade can leave gpg installed but unable to start.
+_ter_profile_need_gpg() {
+    command -v gpg >/dev/null 2>&1 || { echo "gpg is missing. Run: pkg install gnupg"; return 1; }
+    gpg --version >/dev/null 2>&1 || { echo "gpg cannot start. Run: apt install --only-upgrade libgcrypt"; return 1; }
+}
+
+_ter_profile_export() {
+    local out="${1:-$(_ter_profile_default_file)}" cfg="$HOME/.config/ter" pass="" confirm=""
+    case "$out" in /*) ;; *) out="$PWD/$out" ;; esac
+    _ter_profile_need_gpg || return 1
+    if [ -e "$out" ]; then
+        echo "$out already exists. Move it, or pass another path."
+        return 1
+    fi
+    [ -d "$(dirname "$out")" ] || { echo "Folder not found: $(dirname "$out")"; return 1; }
+    printf 'New passphrase (8+ characters): ' >&2
+    IFS= read -rs pass
+    echo >&2
+    printf 'Repeat passphrase: ' >&2
+    IFS= read -rs confirm
+    echo >&2
+    if [ "${#pass}" -lt 8 ] || [ "$pass" != "$confirm" ]; then
+        echo "Passphrases must match and have at least 8 characters."
+        return 1
+    fi
+    (
+        umask 077
+        set -o pipefail
+        cd "$cfg" 2>/dev/null || { echo "No profile files to export."; exit 1; }
+        set --
+        while IFS= read -r name; do
+            if [ -f "$name" ]; then set -- "$@" "$name"; fi
+        done < <(_ter_profile_files)
+        [ "$#" -gt 0 ] || { echo "No profile files to export."; exit 1; }
+        tmp="$out.tmp.$$"
+        trap 'rm -f "$tmp"' EXIT
+        if tar -czf - -- "$@" | gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-fd 3 \
+            --symmetric --cipher-algo AES256 --output "$tmp" 3< <(printf '%s\n' "$pass") && mv "$tmp" "$out"; then
+            echo "Exported $# files to $out"
+        else
+            echo "Export failed."
+            exit 1
+        fi
+    )
+}
+
+_ter_profile_import() {
+    local src="${1:-$(_ter_profile_default_file)}" cfg="$HOME/.config/ter" pass=""
+    case "$src" in /*) ;; *) src="$PWD/$src" ;; esac
+    _ter_profile_need_gpg || return 1
+    [ -f "$src" ] || { echo "Profile archive not found: $src"; return 1; }
+    printf 'Passphrase: ' >&2
+    IFS= read -rs pass
+    echo >&2
+    mkdir -p "$cfg" "$HOME/.termux"
+    (
+        umask 077
+        stage=$(mktemp -d "$cfg/.profile-import.XXXXXX") || exit 1
+        trap 'rm -rf "$stage"' EXIT
+        if ! gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 3 --decrypt \
+            --output "$stage/archive.tgz" "$src" 3< <(printf '%s\n' "$pass") 2>/dev/null; then
+            echo "Could not decrypt. Check the passphrase and file."
+            exit 1
+        fi
+        mkdir "$stage/files"
+        if ! tar -tzf "$stage/archive.tgz" > "$stage/list" 2>/dev/null || [ ! -s "$stage/list" ]; then
+            echo "This is not a TER profile archive."
+            exit 1
+        fi
+        while IFS= read -r name; do
+            if ! _ter_profile_files | grep -Fxq -- "$name"; then
+                echo "Refusing archive with unexpected entry: $name"
+                exit 1
+            fi
+        done < "$stage/list"
+        tar -xzf "$stage/archive.tgz" -C "$stage/files" --no-same-owner 2>/dev/null || { echo "Could not unpack the archive."; exit 1; }
+        while IFS= read -r name; do
+            if [ -L "$stage/files/$name" ] || [ ! -f "$stage/files/$name" ]; then
+                echo "Refusing archive with unsafe entry: $name"
+                exit 1
+            fi
+        done < "$stage/list"
+
+        # Everything about to be replaced is kept first.
+        keep="$cfg/backups/profile_import_$(date +%Y%m%d_%H%M%S)_$$"
+        mkdir -p "$keep"
+        while IFS= read -r name; do
+            if [ -f "$cfg/$name" ]; then cp -p "$cfg/$name" "$keep/$name" || exit 1; fi
+            case "$name" in
+                termux.properties|colors.properties|font.ttf)
+                    if [ -f "$HOME/.termux/$name" ]; then cp -p "$HOME/.termux/$name" "$keep/termux-$name" || exit 1; fi
+                    ;;
+            esac
+        done < "$stage/list"
+        while IFS= read -r name; do
+            cp "$stage/files/$name" "$cfg/$name" && chmod 600 "$cfg/$name" || exit 1
+            case "$name" in
+                termux.properties|colors.properties|font.ttf)
+                    cp "$stage/files/$name" "$HOME/.termux/$name" || exit 1
+                    ;;
+            esac
+        done < "$stage/list"
+        echo "Imported profile. Previous files saved in $keep"
+    ) || return 1
+    _ter_load_profile
+    if [ "${TER_SKIP_RELOAD:-0}" != "1" ] && command -v termux-reload-settings >/dev/null 2>&1; then
+        termux-reload-settings
+    fi
+    echo "Open a new session to use your aliases and secrets."
+}
+
 _ter_apply_theme() {
     local active_fg="$1"
     local inactive_fg="$2"
@@ -231,7 +355,7 @@ EOF
         echo -e "\033[1;33m  TER COMMANDS\033[0m"
         echo "  ter           Settings panel"
         echo "  ter wizard    First-run setup (git, ssh, gh, secrets, profile)"
-        echo "  ter profile   Show this device's name, hosts, and protected apps (edit)"
+        echo "  ter profile   Show this device's name, hosts, and protected apps (edit|export|import)"
         echo "  ter toggle    tmux|banner|status"
         echo "  ter tmux      Set up optional tmux tabs (enable | disable)"
         echo "  ter theme     Switch eye-preserving themes ('ter theme next' rotates)"
@@ -702,6 +826,17 @@ EOF
     # Per-device name, hosts, and protected apps.
     if [ "$1" = "profile" ]; then
         local profile="$HOME/.config/ter/profile.conf"
+        case "${2:-}:${3:-}" in
+            -h:*|--help:*|help:*|export:-h|export:--help|import:-h|import:--help)
+                echo "Usage: ter profile [edit | export [file] | import [file]]"
+                echo "  edit     Edit this device's name, hosts, and protected apps"
+                echo "  export   Save personal files and secrets to a passphrase-encrypted archive"
+                echo "  import   Restore an archive after install. Current files are backed up"
+                return
+                ;;
+            export:*) _ter_profile_export "${3:-}"; return ;;
+            import:*) _ter_profile_import "${3:-}"; return ;;
+        esac
         if [ "${2:-}" = "edit" ] && [ "$#" -eq 2 ]; then
             if [ ! -f "$profile" ]; then
                 printf 'MY_NAME=\nTER_REMOTE=\nTER_REMOTE_HOSTS=\nTER_PROTECTED_APPS=\n' > "$profile"

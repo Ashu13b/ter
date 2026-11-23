@@ -283,8 +283,17 @@ TER ships with no personal values. Each phone keeps its own in `~/.config/ter/`,
 - `profile.conf`: your name, default SSH host, known hosts, and extra apps `optimize` must protect. Set it with `ter wizard` or `ter profile edit`.
 - `aliases.local.sh`: personal aliases, managed by `alm`.
 - `termux.properties`: optional personal keyboard that replaces the default.
+- `colors.properties`: optional personal colors, used instead of the default Nord theme when the phone has no colors set.
+- `font.ttf`: optional personal font, used only when the phone has no font set. TER ships no default font.
 
-Copy these files to another phone to reproduce your setup. Keep secrets and SSH keys out of the repo.
+To move them, including `secrets.env`, to another phone:
+
+```bash
+ter profile export    # old phone: writes a passphrase-encrypted archive to Downloads
+ter profile import    # new phone, after install: restores it and backs up current files
+```
+
+SSH keys are not included. Keep secrets and SSH keys out of the repo.
 
 ---
 
