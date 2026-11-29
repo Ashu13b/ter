@@ -263,7 +263,7 @@ ter toggle tmux
 Plugin-based account manager for **Antigravity CLI (`agy`)**, **Codex (`codex`)**, **Claude Code (`claude`)**, **OpenCode (`opencode`)**, and custom JSON plugins.
 
 ```bash
-# Summary of active accounts across all CLI plugins
+# Active account per CLI with live quota bars, saved-account readiness, and a switch hint when low
 swapacc
 swapacc l                         # every account with quota left, across all CLIs
 swapacc plugins                   # list built-in & custom plugins
@@ -297,7 +297,7 @@ ter account agy l
 
 | CLI | Shown | Notes |
 |---|---|---|
-| `agy` | `Gemini` and `Claude/GPT` pools, percent left and time to reset | Saved tokens are refreshed in memory only (Google does not rotate refresh tokens). The OAuth client is read from the installed `agy` binary and cached in `~/.cache/ter/swapacc-oauth-client.json`; override it with `AGY_OAUTH_CLIENT_ID` / `AGY_OAUTH_CLIENT_SECRET`. |
+| `agy` | `Gemini` and `Claude/GPT` weekly (`7d`) and `5h` limits, percent left and time to reset | Read from agy's own `/usage`, run per account in a throwaway `HOME` (about 10 s each, 3 at a time; `SWAPACC_AGY_CMD` overrides the command). Without agy it falls back to the API pools, which miss the weekly limit. Saved tokens are refreshed in memory only (Google does not rotate refresh tokens). The OAuth client is read from the installed `agy` binary and cached in `~/.cache/ter/swapacc-oauth-client.json`; override it with `AGY_OAUTH_CLIENT_ID` / `AGY_OAUTH_CLIENT_SECRET`. |
 | `claude` | `5h` and `7d` windows | Only while the stored access token is valid. Claude rotates refresh tokens, so stale snapshots show `stale token (switch to refresh)`. |
 | `codex` | `5h` and `7d` windows | Same rule as Claude. |
 | `opencode`, custom | nothing | No quota API. |

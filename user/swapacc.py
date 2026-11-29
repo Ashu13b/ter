@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -835,7 +836,51 @@ def google_access_token(spec: dict, token: dict) -> str:
     raise QuotaError("no working OAuth client (set AGY_OAUTH_CLIENT_ID/SECRET)")
 
 
+AGY_QUOTA_GROUPS = {"Gemini Models": "Gemini", "Claude and GPT models": "Claude/GPT"}
+
+
+def quota_agy_cli(data: dict):
+    """Ask agy itself (`/usage` in print mode) for the weekly and 5h buckets, inside a throwaway HOME.
+
+    The API pools (fetchAvailableModels) only report the per-model fraction, which stays at 100%
+    while the weekly cap drains; agy's /usage shows both caps. Returns None when agy is unavailable.
+    """
+    cmd = os.environ.get("SWAPACC_AGY_CMD", "agy")
+    binary = shutil.which(cmd) if cmd else None
+    if not binary:
+        return None
+    with tempfile.TemporaryDirectory(prefix="swapacc-agy.") as tmp:
+        cfg = Path(tmp) / ".gemini" / "antigravity-cli"
+        cfg.mkdir(parents=True, mode=0o700)
+        atomic_write_bytes(cfg / "antigravity-oauth-token", json.dumps(data).encode())
+        env = {**os.environ, "HOME": tmp}
+        env.pop("AGY_AUTO_UPDATE", None)
+        try:
+            proc = subprocess.run([binary, "-p", "/usage", "--output-format", "json"], cwd=tmp, env=env,
+                                  capture_output=True, text=True, timeout=90, stdin=subprocess.DEVNULL)
+            resp = json.loads(proc.stdout.strip().splitlines()[-1])
+        except (subprocess.TimeoutExpired, OSError, ValueError, IndexError):
+            return None
+    groups = ((resp.get("command") or {}).get("data") or {}).get("groups")
+    if resp.get("status") != "SUCCESS" or not isinstance(groups, list):
+        return None
+    windows = []
+    for group in groups:
+        label = AGY_QUOTA_GROUPS.get(group.get("name"), group.get("name") or "?")
+        for bucket in group.get("buckets") or []:
+            if bucket.get("disabled") or bucket.get("remaining_fraction") is None:
+                continue  # the 5h cap is disabled while the group's weekly cap is used up
+            window = {"weekly": "7d"}.get(bucket.get("window"), bucket.get("window") or "")
+            windows.append({"name": f"{label} {window}".strip(),
+                            "remaining": max(0.0, float(bucket["remaining_fraction"]) * 100),
+                            "resets_at": parse_iso(bucket.get("reset_time"))})
+    return windows or None
+
+
 def quota_agy(spec: dict, data: dict):
+    windows = quota_agy_cli(data)
+    if windows:
+        return windows
     token = data.get("token") if isinstance(data.get("token"), dict) else {}
     access = google_access_token(spec, token)
     resp = http_json(
@@ -934,16 +979,21 @@ def fetch_quotas(spec: dict, targets: list[tuple[str, Path]]) -> dict:
     if os.environ.get("SWAPACC_NO_QUOTA") == "1" or not QUOTA_FETCHERS.get((spec.get("quota") or {}).get("kind")):
         return {}
     unique = dict(targets)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(unique) or 1)) as pool:
+    workers = 3 if spec["quota"]["kind"] == "agy" else 8
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(workers, len(unique) or 1)) as pool:
         futures = {key: pool.submit(fetch_quota, spec, path, key) for key, path in unique.items()}
         results = {key: fut.result() for key, fut in futures.items()}
-    cache = load_json_file(QUOTA_CACHE)
     fresh = {k: {"windows": v["windows"], "at": v["at"]} for k, v in results.items()
              if v and v.get("windows") and not v.get("cached")}
     if fresh:
-        cache.update(fresh)
-        save_json_file(QUOTA_CACHE, cache)
+        with _quota_cache_lock:  # the summary fetches several CLIs at once
+            cache = load_json_file(QUOTA_CACHE)
+            cache.update(fresh)
+            save_json_file(QUOTA_CACHE, cache)
     return results
+
+
+_quota_cache_lock = threading.Lock()
 
 
 def format_duration(seconds: float) -> str:
@@ -1036,20 +1086,101 @@ def cmd_list(spec: dict):
     print()
 
 
+def quota_bar(pct: float, cells: int = 5) -> str:
+    filled = min(cells, max(0, round(pct / 100 * cells)))
+    if pct > 0 and not filled:
+        filled = 1  # a sliver left still shows as one cell
+    return "▰" * filled + "\033[0;90m" + "▱" * (cells - filled)
+
+
+def quota_window_lines(result, indent: str) -> list[str]:
+    """One aligned line per quota window: name, bar, percent left, time to reset."""
+    now = time.time()
+    width = max(len(w["name"]) for w in result["windows"])
+    lines = []
+    for win in result["windows"]:
+        pct = win["remaining"]
+        color = "\033[0;32m" if pct > 20 else "\033[0;33m" if pct > 0 else "\033[0;31m"
+        line = f"{indent}{win['name']:<{width}}  {color}{quota_bar(pct)}\033[0m {color}{pct:>3.0f}%\033[0m"
+        if pct < 100 and win.get("resets_at") and win["resets_at"] > now:
+            line += f" \033[0;90m↻{format_duration(win['resets_at'] - now)}\033[0m"
+        lines.append(line)
+    return lines
+
+
+def saved_readiness(saved: list, active_id):
+    """From the quota cache (no network): counts of saved accounts with/without quota, and the best spare."""
+    cache = load_json_file(QUOTA_CACHE)
+    ready = empty = 0
+    best, oldest = None, None
+    for alias, info in saved:
+        entry = cache.get((info or {}).get("identity_key"))
+        if not isinstance(entry, dict) or not entry.get("windows"):
+            continue
+        low = min(w["remaining"] for w in entry["windows"])
+        oldest = min(oldest or entry["at"], entry["at"])
+        if low <= 0:
+            empty += 1
+            continue
+        ready += 1
+        if info["identity_key"] != active_id and (not best or low > best[1]):
+            best = (alias, low)
+    return ready, empty, best, oldest
+
+
 def cmd_summary(plugins: dict):
+    rows = {name: (get_active_info(plugins[name]), list_saved_accounts(plugins[name])) for name in plugins}
+
+    # Live quota for each active account, all CLIs at once; saved accounts come from the cache.
+    def active_quota(name):
+        active = rows[name][0]
+        if not active or "error" in active:
+            return None
+        _, token_file, _, _ = plugin_paths(plugins[name])
+        return fetch_quotas(plugins[name], [(active["identity_key"], token_file)]).get(active["identity_key"])
+
+    spinner = sys.stdout.isatty() and os.environ.get("SWAPACC_NO_QUOTA") != "1"
+    if spinner:
+        print("\033[0;90m  checking quota…\033[0m", end="\r", flush=True)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(plugins) or 1) as pool:
+        quotas = dict(zip(plugins, pool.map(active_quota, plugins)))
+    if spinner:
+        print("\033[2K", end="")
+
+    width = max(len(n) for n in plugins)
+    indent = " " * (width + 4)
     print("\n=== swapacc — Active Accounts Across CLIs ===")
     for name in sorted(plugins):
-        spec = plugins[name]
-        active = get_active_info(spec)
-        saved = list_saved_accounts(spec)
-        count_badge = f"{len(saved)} saved"
+        active, saved = rows[name]
         if not active:
             status = "\033[0;90mnot logged in\033[0m"
         elif "error" in active:
             status = f"\033[0;31merror: {active['error']}\033[0m"
         else:
             status = f"\033[1;32m{active['label']}\033[0m"
-        print(f"  \033[1m{name:<10}\033[0m {status:<42} ({count_badge})")
+        active_id = active.get("identity_key") if active and "error" not in active else None
+        ready, empty, best, oldest = saved_readiness(saved, active_id)
+        counts = f"{len(saved)} saved"
+        if ready or empty:
+            counts += f" · {ready} ready" + (f" · {empty} empty" if empty else "")
+            if oldest and time.time() - oldest > 3600:
+                counts += f" (checked {format_duration(time.time() - oldest)} ago)"
+        print(f"\n  \033[1m{name:<{width}}\033[0m  {status}  \033[0;90m{counts}\033[0m")
+
+        result = quotas.get(name)
+        if result and result.get("windows"):
+            for line in quota_window_lines(result, indent):
+                print(line)
+            if result.get("cached"):
+                print(f"{indent}\033[0;90m(cached {format_duration(time.time() - result.get('at', time.time()))} ago)\033[0m")
+            low = min(w["remaining"] for w in result["windows"])
+            if low <= 20 and best:
+                print(f"{indent}\033[0;33m→ low: switch with 'swapacc {name} {best[0]}' ({best[1]:.0f}% left)\033[0m")
+        elif result:
+            err = result.get("error", "unknown")
+            if err.startswith("stale token"):
+                err = f"stale token (run {name} once to refresh)"
+            print(f"{indent}\033[0;90mquota: {err}\033[0m")
     print()
 
 
@@ -1302,7 +1433,7 @@ def print_help(plugins: dict):
     default_host = os.environ.get("AGY_SYNC_HOST") or os.environ.get("TER_REMOTE") or os.environ.get("TNL_REMOTE") or ""
     cli_list = "|".join(sorted(plugins))
     print("Usage:")
-    print("  swapacc                               Show active account across all CLI plugins")
+    print("  swapacc                               Active account per CLI with live quota left")
     print("  swapacc list|l|ls                     List every account with quota left, across all CLIs")
     print(f"  swapacc <{cli_list}> [l|list]       List active & saved accounts with quota left")
     print("  swapacc <cli> <alias|email>           Quick-switch directly to a saved account")
@@ -1413,7 +1544,7 @@ def run_cli(argv: list[str]) -> int:
     plugins = load_plugins()
     if not argv:
         cmd_summary(plugins)
-        print_help(plugins)
+        print("  \033[0;90mswapacc l · every account    swapacc <cli> n · rotate    swapacc -h · help\033[0m\n")
         return 0
 
     if argv[0] == "--hook-info" and len(argv) == 2:

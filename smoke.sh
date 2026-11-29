@@ -1213,12 +1213,26 @@ PY
         SWAPACC_GOOGLE_TOKEN_URL="http://127.0.0.1:$port/token"
         SWAPACC_AGY_API_BASE="http://127.0.0.1:$port"
         SWAPACC_CLAUDE_API_BASE="http://127.0.0.1:$port"
-        SWAPACC_CODEX_API_BASE="http://127.0.0.1:$port")
+        SWAPACC_CODEX_API_BASE="http://127.0.0.1:$port"
+        SWAPACC_AGY_CMD=)
     local strip='s/\x1b\[[0-9;]*m//g'
 
     out=$(env "${env_args[@]}" python3 "$REPO/user/swapacc.py" agy list 2>&1 | sed "$strip")
     if ! echo "$out" | grep -q "a1 .*Gemini 50% ↻.* · Claude/GPT 0% ↻"; then
         fail "swapacc agy quota pools ($out)"
+        kill "$stub_pid" 2>/dev/null; rm -rf "$test_home"; return
+    fi
+    # agy's own /usage (weekly + 5h buckets) wins over the API pools; disabled buckets are hidden.
+    mkdir -p "$test_home/bin"
+    cat > "$test_home/bin/agy" <<'SH'
+#!/bin/sh
+[ -f "$HOME/.gemini/antigravity-cli/antigravity-oauth-token" ] || exit 1
+echo '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":0.22,"reset_time":"2099-01-01T00:00:00Z"},{"window":"5h","disabled":true,"remaining_fraction":1}]}]}}}'
+SH
+    chmod +x "$test_home/bin/agy"
+    out=$(env "${env_args[@]}" SWAPACC_AGY_CMD="$test_home/bin/agy" python3 "$REPO/user/swapacc.py" agy list 2>&1 | sed "$strip")
+    if ! echo "$out" | grep -q "a1 .*Gemini 7d 22% ↻" || echo "$out" | grep -q "Gemini 5h"; then
+        fail "swapacc agy /usage buckets ($out)"
         kill "$stub_pid" 2>/dev/null; rm -rf "$test_home"; return
     fi
     out=$(env "${env_args[@]}" python3 "$REPO/user/swapacc.py" claude list 2>&1 | sed "$strip")
@@ -1231,10 +1245,15 @@ PY
         fail "swapacc codex quota ($out)"
         kill "$stub_pid" 2>/dev/null; rm -rf "$test_home"; return
     fi
+    out=$(env "${env_args[@]}" python3 "$REPO/user/swapacc.py" 2>&1 | sed "$strip")
+    if ! echo "$out" | grep -q "^ *5h  ▰.*  70% ↻" || ! echo "$out" | grep -q "codex .*x@example.com"; then
+        fail "swapacc summary live quota ($out)"
+        kill "$stub_pid" 2>/dev/null; rm -rf "$test_home"; return
+    fi
 
     kill "$stub_pid" 2>/dev/null; wait "$stub_pid" 2>/dev/null
     out=$(env "${env_args[@]}" python3 "$REPO/user/swapacc.py" agy list 2>&1 | sed "$strip")
-    if ! echo "$out" | grep -q "a1 .*Gemini 50%.*(cached"; then
+    if ! echo "$out" | grep -q "a1 .*Gemini 7d 22%.*(cached"; then
         fail "swapacc quota cache fallback ($out)"
         rm -rf "$test_home"; return
     fi

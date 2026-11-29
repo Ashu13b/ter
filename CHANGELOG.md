@@ -18,7 +18,8 @@ All notable changes to TER are documented here.
   `~/.config/ter/account-plugins/`. `swapacc <cli> l` shows the quota left for
   every saved account (agy, claude, codex), with the last good result cached in
   `~/.cache/ter/swapacc-quota.json`. `swapacc l` lists every account across all
-  CLIs.
+  CLIs. Bare `swapacc` shows each active account's quota live as bars, how
+  many saved accounts still have quota, and which one to switch to when low.
 - `airlink` now works with any CLI login: it replays `127.0.0.1` callbacks
   (`airlink catch` on the second phone), offers a public relay with `--relay`
   (`cloudflared` or an SSH VM), and saves new sessions through `swapacc`.
@@ -31,6 +32,9 @@ All notable changes to TER are documented here.
 - `agy-account` and `ter agy` (use `swapacc agy` or `ter account agy`).
 
 ### Fixed
+- `swapacc agy l` showed 100% for accounts whose weekly limit was mostly
+  used. It now reads agy's own `/usage` and shows the weekly and 5-hour
+  limits for Gemini and Claude/GPT.
 - `scan net` no longer falls back to a hardcoded network.
 - `ter wizard` and `ter perms` prompts now work in Zsh.
 - `alm add` and `alm edit` now use `~/.config/ter/aliases.local.sh`, so aliases
