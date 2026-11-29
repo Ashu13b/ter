@@ -20,6 +20,9 @@ All notable changes to TER are documented here.
   `~/.cache/ter/swapacc-quota.json`. `swapacc l` lists every account across all
   CLIs. Bare `swapacc` shows each active account's quota live as bars, how
   many saved accounts still have quota, and which one to switch to when low.
+  Every view shows accounts as cards: nickname and email, then 7d over 5h
+  bars, with agy's Gemini and Claude/GPT side by side. `swapacc <cli> n` now
+  skips accounts with no 5h quota left.
 - `airlink` now works with any CLI login: it replays `127.0.0.1` callbacks
   (`airlink catch` on the second phone), offers a public relay with `--relay`
   (`cloudflared` or an SSH VM), and saves new sessions through `swapacc`.

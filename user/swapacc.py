@@ -677,18 +677,70 @@ def rotate(spec: dict) -> bool:
                 current_idx = i
                 break
 
-    next_idx = (current_idx + 1) % len(accounts)
-    if active_id:
-        for offset in range(1, len(accounts)):
-            cand_idx = (current_idx + offset) % len(accounts)
-            cand_info = accounts[cand_idx][1]
-            if not (cand_info and "error" not in cand_info and cand_info.get("identity_key") == active_id):
-                next_idx = cand_idx
-                break
+    order = []
+    for offset in range(1, len(accounts) + 1):
+        cand_idx = (current_idx + offset) % len(accounts)
+        cand_info = accounts[cand_idx][1]
+        if not (cand_info and "error" not in cand_info and cand_info.get("identity_key") == active_id):
+            order.append(cand_idx)
+    if not order:
+        print(f"ℹ️ [{cli}] No other saved account to rotate to.")
+        return True
 
+    next_idx = pick_rotation_target(spec, accounts, order)
+    if next_idx is None:
+        return False
     next_name, _ = accounts[next_idx]
     print(f"[{cli}] Rotating from #{current_idx + 1} to #{next_idx + 1} of {len(accounts)} accounts...")
     return switch_to(spec, next_name)
+
+
+def pick_rotation_target(spec: dict, accounts: list, order: list):
+    """First account in round-robin order whose 5h limit (and 7d) still has quota.
+
+    Accounts the cache shows as empty until a future reset are skipped without a lookup; the rest are
+    checked live one by one, so rotation usually costs a single lookup. Accounts that cannot be checked
+    (stale token, offline) are used only when no checked account has quota.
+    """
+    cli = spec["name"]
+    if os.environ.get("SWAPACC_NO_QUOTA") == "1" or not QUOTA_FETCHERS.get((spec.get("quota") or {}).get("kind")):
+        return order[0]
+    _, _, accounts_dir, _ = plugin_paths(spec)
+    token_name = Path(spec["token_file"]).name
+    cache = load_json_file(QUOTA_CACHE)
+    now = time.time()
+    unchecked, soonest = [], None
+    for idx in order:
+        name, info = accounts[idx]
+        if not info or "error" in info:
+            continue
+        key = info["identity_key"]
+        entry = cache.get(key)
+        if isinstance(entry, dict) and entry.get("windows") and usable_left(entry["windows"]) <= 0:
+            resets = [w["resets_at"] for w in entry["windows"] if w["remaining"] <= 0 and w.get("resets_at")]
+            if resets and min(resets) > now:  # recheck live once the earliest cap has reset
+                soonest = min(soonest or min(resets), min(resets))
+                print(f"  ⏭  {name}: no 5h quota (resets in {format_duration(min(resets) - now)})")
+                continue
+        result = fetch_quotas(spec, [(key, accounts_dir / name / token_name)]).get(key) or {}
+        if result.get("windows") and not result.get("cached"):
+            left = usable_left(result["windows"])
+            if left > 0:
+                print(f"  ✓  {name}: {left:.0f}% usable now")
+                return idx
+            resets = [w["resets_at"] for w in result["windows"] if w["remaining"] <= 0 and w.get("resets_at")]
+            if resets:
+                soonest = min(soonest or min(resets), min(resets))
+            print(f"  ⏭  {name}: no 5h quota")
+            continue
+        unchecked.append(idx)
+        print(f"  ?  {name}: could not check quota ({result.get('error', 'unknown')})")
+    if unchecked:
+        print(f"⚠️ [{cli}] No account with confirmed quota; trying '{accounts[unchecked[0]][0]}' unchecked.")
+        return unchecked[0]
+    wait = f" Next reset in {format_duration(soonest - now)}." if soonest else ""
+    print(f"❌ [{cli}] Every other saved account is out of 5h quota.{wait}")
+    return None
 
 
 def delete_account(spec: dict, name: str) -> bool:
@@ -1007,24 +1059,93 @@ def format_duration(seconds: float) -> str:
     return f"{rem // 60}m"
 
 
-def format_quota(result) -> str:
-    if not result:
-        return ""
-    if not result.get("windows"):
-        return f"\033[0;90mquota: {result.get('error', 'unknown')}\033[0m"
-    parts = []
+ANSI_RE = re.compile(r"\033\[[0-9;]*m")
+WINDOW_RE = re.compile(r"^(?:(.*?) )?(\d+)([hd])$")
+DIM, RESET = "\033[0;90m", "\033[0m"
+
+
+def vis_len(text: str) -> int:
+    return len(ANSI_RE.sub("", text))
+
+
+def split_window(name: str):
+    """'Gemini 7d' -> ('Gemini', '7d', 604800); '5h' -> ('', '5h', 18000); 'Gemini' -> ('Gemini', '', 0)."""
+    m = WINDOW_RE.match(name)
+    if not m:
+        return name, "", 0
+    return m.group(1) or "", m.group(2) + m.group(3), int(m.group(2)) * (86400 if m.group(3) == "d" else 3600)
+
+
+def quota_bar(pct: float, cells: int = 5) -> str:
+    filled = min(cells, max(0, round(pct / 100 * cells)))
+    if pct > 0 and not filled:
+        filled = 1  # a sliver left still shows as one cell
+    return "▰" * filled + DIM + "▱" * (cells - filled)
+
+
+def quota_grid(result, indent: str) -> list[str]:
+    """Quota windows as a grid: one column per group (Gemini | Claude/GPT), one row per window (7d over 5h).
+
+    Columns stack vertically when they do not fit the terminal width.
+    """
     now = time.time()
+    groups, rows, cells = [], [], {}
     for win in result["windows"]:
-        pct = win["remaining"]
-        color = "\033[0;32m" if pct > 20 else "\033[0;33m" if pct > 0 else "\033[0;31m"
-        text = f"{win['name']} {pct:.0f}%"
-        if pct < 100 and win.get("resets_at") and win["resets_at"] > now:
-            text += f" ↻{format_duration(win['resets_at'] - now)}"
-        parts.append(f"{color}{text}\033[0m")
-    line = " · ".join(parts)
-    if result.get("cached"):
-        line += f" \033[0;90m(cached {format_duration(now - result.get('at', now))} ago)\033[0m"
-    return line
+        group, window, secs = split_window(win["name"])
+        if group not in groups:
+            groups.append(group)
+        if (secs, window) not in rows:
+            rows.append((secs, window))
+        cells[(group, window)] = win
+    if any(w for _, w in rows):  # always show both caps, so every card has the same 7d-over-5h shape
+        for secs, window in ((604800, "7d"), (18000, "5h")):
+            if window not in {w for _, w in rows}:
+                rows.append((secs, window))
+    rows.sort(reverse=True)
+    columns = []
+    for group in groups:
+        label_width = max(len(f"{group} {w}".strip()) for _, w in rows)
+        column = []
+        for _, window in rows:
+            label = f"{group} {window}".strip().ljust(label_width)
+            win = cells.get((group, window))
+            if not win:  # e.g. agy disables the 5h cap once the weekly one is used up
+                column.append(f"{label} {DIM}{'▱' * 5}  off{' ' * 7}{RESET}")
+                continue
+            pct = win["remaining"]
+            color = "\033[0;32m" if pct > 20 else "\033[0;33m" if pct > 0 else "\033[0;31m"
+            cell = f"{label} {color}{quota_bar(pct)}{RESET} {color}{pct:>3.0f}%{RESET}"
+            reset = ""
+            if pct < 100 and win.get("resets_at") and win["resets_at"] > now:
+                reset = f"↻{format_duration(win['resets_at'] - now)}"
+            column.append(f"{cell} {DIM}{reset:<6}{RESET}")  # fixed width keeps columns aligned across cards
+        columns.append(column)
+    widths = [max(vis_len(c) for c in col) for col in columns]
+    gap = "   "
+    if len(indent) + sum(widths) + len(gap) * (len(widths) - 1) <= shutil.get_terminal_size((80, 24)).columns:
+        lines = [indent + gap.join(col[i] + " " * (widths[j] - vis_len(col[i])) for j, col in enumerate(columns))
+                 for i in range(len(rows))]
+    else:
+        lines = [indent + cell for col in columns for cell in col]
+    return [re.sub(r"(?: |\033\[[0-9;]*m)+$", "", line) + RESET for line in lines]
+
+
+def account_card(alias: str, label: str, result, is_active: bool, lead: str = "", note: str = "") -> list[str]:
+    """Header (nickname + email) and the quota grid underneath."""
+    marker = "👉 " if is_active else "   "
+    name = f"\033[1;32m{alias}{RESET}" if is_active else f"\033[1m{alias}{RESET}"
+    head = f" {lead}{marker}{name}  {label}"
+    if result and result.get("cached"):
+        note = (note + " " if note else "") + f"(cached {format_duration(time.time() - result.get('at', time.time()))} ago)"
+    if note:
+        head += f"  {DIM}{note}{RESET}"
+    lines = [head]
+    indent = " " * (len(lead) + 4)
+    if result and result.get("windows"):
+        lines += quota_grid(result, indent)
+    elif result:
+        lines.append(f"{indent}{DIM}quota: {result.get('error', 'unknown')}{RESET}")
+    return lines
 
 
 def cmd_list(spec: dict):
@@ -1043,73 +1164,47 @@ def cmd_list(spec: dict):
         targets.append((active_id, token_file))
     quotas = fetch_quotas(spec, targets)
 
-    print(f"\n=== {display} ({cli}) — Active Account ===")
+    print(f"\n=== {display} ({cli}) · {len(accounts)} saved ===")
     if not active:
-        print("  No active token found (not logged in).")
+        print(f"  {DIM}No active token found (not logged in).{RESET}")
     elif "error" in active:
-        print(f"  Error reading active token: {active['error']}")
-    else:
-        print(f"  Account:      \033[1m{active['label']}\033[0m")
-        print(f"  Auth Method:  {active['auth_method']}")
-        if active.get("has_refresh"):
-            print("  Status:       \033[1;32m● Active · Auto-refreshable\033[0m")
-        else:
-            expiry = str(active.get("expiry", "unknown"))
-            print(f"  Status:       \033[1;33m● Active (Expires/Refreshed {expiry[:19]})\033[0m")
-        if quotas.get(active_id):
-            print(f"  Quota left:   {format_quota(quotas[active_id])}")
-
-    print(f"\n=== Saved Accounts ({len(accounts)}) ===")
+        print(f"  \033[0;31mError reading active token: {active['error']}{RESET}")
+    saved_ids = {info.get("identity_key") for _, info in accounts if info and "error" not in info}
+    if active_id and active_id not in saved_ids:
+        for line in account_card("(unsaved)", active["label"], quotas.get(active_id), True,
+                                 note=f"run 'swapacc {cli} s' to save"):
+            print(line)
+    for name, info in accounts:
+        if not info or "error" in info:
+            err = info.get("error", "unreadable") if info else "missing"
+            print(f"    \033[1m{name}{RESET}  <invalid token>  \033[0;31m[Error: {err}]{RESET}")
+            continue
+        note = "" if info.get("has_refresh") else f"expires {str(info.get('expiry', 'unknown'))[:19]}"
+        for line in account_card(name, info.get("label", "unknown"), quotas.get(info["identity_key"]),
+                                 info["identity_key"] == active_id, note=note):
+            print(line)
     if not accounts:
-        print(f"  No saved accounts yet. Run 'swapacc {cli} s [alias]' to save current session.")
-    else:
-        for name, info in accounts:
-            if not info or "error" in info:
-                err = info.get("error", "unreadable") if info else "missing"
-                print(f"              \033[1m{name:<8}\033[0m {'<invalid token>':<30} \033[0;31m[Error: {err}]\033[0m")
-                continue
-            is_active = bool(active_id and info.get("identity_key") == active_id)
-            marker = "\033[1;32m👉 [ACTIVE]\033[0m" if is_active else "           "
-            label = info.get("label", "unknown")
-            if info.get("has_refresh"):
-                status_badge = "\033[0;32m[Auto-Refreshable]\033[0m"
-            else:
-                expiry = str(info.get("expiry", "unknown"))
-                status_badge = f"\033[0;33m({expiry[:19]})\033[0m"
-            result = quotas.get(info.get("identity_key"))
-            if result and result.get("windows"):
-                # Quota replaces the refresh badge: it already proves the token works.
-                status_badge = format_quota(result)
-            elif result:
-                status_badge += f" {format_quota(result)}"
-            print(f" {marker} \033[1m{name:<8}\033[0m {label:<30} {status_badge}")
+        print(f"  {DIM}No saved accounts yet. Run 'swapacc {cli} s [alias]' to save current session.{RESET}")
     print()
 
 
-def quota_bar(pct: float, cells: int = 5) -> str:
-    filled = min(cells, max(0, round(pct / 100 * cells)))
-    if pct > 0 and not filled:
-        filled = 1  # a sliver left still shows as one cell
-    return "▰" * filled + "\033[0;90m" + "▱" * (cells - filled)
+def usable_left(windows: list) -> float:
+    """Percent usable now: per group the tightest of its windows (a missing 5h counts as 0), best group wins.
 
-
-def quota_window_lines(result, indent: str) -> list[str]:
-    """One aligned line per quota window: name, bar, percent left, time to reset."""
-    now = time.time()
-    width = max(len(w["name"]) for w in result["windows"])
-    lines = []
-    for win in result["windows"]:
-        pct = win["remaining"]
-        color = "\033[0;32m" if pct > 20 else "\033[0;33m" if pct > 0 else "\033[0;31m"
-        line = f"{indent}{win['name']:<{width}}  {color}{quota_bar(pct)}\033[0m {color}{pct:>3.0f}%\033[0m"
-        if pct < 100 and win.get("resets_at") and win["resets_at"] > now:
-            line += f" \033[0;90m↻{format_duration(win['resets_at'] - now)}\033[0m"
-        lines.append(line)
-    return lines
+    So an account is usable only while some group has both its 5h and 7d limits left.
+    """
+    keys = {split_window(w["name"])[1] for w in windows}
+    if keys - {""}:
+        keys.add("5h")  # agy drops the 5h cap entirely when it is off: that means no 5h quota
+    by_group = {}
+    for w in windows:
+        group, window, _ = split_window(w["name"])
+        by_group.setdefault(group, {})[window] = w["remaining"]
+    return max(min(found.get(k, 0.0) for k in keys) for found in by_group.values())
 
 
 def saved_readiness(saved: list, active_id):
-    """From the quota cache (no network): counts of saved accounts with/without quota, and the best spare."""
+    """From the quota cache (no network): counts of saved accounts usable now or empty, and the best spare."""
     cache = load_json_file(QUOTA_CACHE)
     ready = empty = 0
     best, oldest = None, None
@@ -1117,14 +1212,14 @@ def saved_readiness(saved: list, active_id):
         entry = cache.get((info or {}).get("identity_key"))
         if not isinstance(entry, dict) or not entry.get("windows"):
             continue
-        low = min(w["remaining"] for w in entry["windows"])
+        left = usable_left(entry["windows"])
         oldest = min(oldest or entry["at"], entry["at"])
-        if low <= 0:
+        if left <= 0:
             empty += 1
             continue
         ready += 1
-        if info["identity_key"] != active_id and (not best or low > best[1]):
-            best = (alias, low)
+        if info["identity_key"] != active_id and (not best or left > best[1]):
+            best = (alias, left)
     return ready, empty, best, oldest
 
 
@@ -1141,23 +1236,15 @@ def cmd_summary(plugins: dict):
 
     spinner = sys.stdout.isatty() and os.environ.get("SWAPACC_NO_QUOTA") != "1"
     if spinner:
-        print("\033[0;90m  checking quota…\033[0m", end="\r", flush=True)
+        print(f"{DIM}  checking quota…{RESET}", end="\r", flush=True)
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(plugins) or 1) as pool:
         quotas = dict(zip(plugins, pool.map(active_quota, plugins)))
     if spinner:
         print("\033[2K", end="")
 
-    width = max(len(n) for n in plugins)
-    indent = " " * (width + 4)
     print("\n=== swapacc — Active Accounts Across CLIs ===")
     for name in sorted(plugins):
         active, saved = rows[name]
-        if not active:
-            status = "\033[0;90mnot logged in\033[0m"
-        elif "error" in active:
-            status = f"\033[0;31merror: {active['error']}\033[0m"
-        else:
-            status = f"\033[1;32m{active['label']}\033[0m"
         active_id = active.get("identity_key") if active and "error" not in active else None
         ready, empty, best, oldest = saved_readiness(saved, active_id)
         counts = f"{len(saved)} saved"
@@ -1165,22 +1252,22 @@ def cmd_summary(plugins: dict):
             counts += f" · {ready} ready" + (f" · {empty} empty" if empty else "")
             if oldest and time.time() - oldest > 3600:
                 counts += f" (checked {format_duration(time.time() - oldest)} ago)"
-        print(f"\n  \033[1m{name:<{width}}\033[0m  {status}  \033[0;90m{counts}\033[0m")
+        print(f"\n \033[1;36m{name}{RESET}  {DIM}{counts}{RESET}")
+        if not active:
+            print(f"    {DIM}not logged in{RESET}")
+            continue
+        if "error" in active:
+            print(f"    \033[0;31merror: {active['error']}{RESET}")
+            continue
 
+        alias = next((a for a, info in saved if info and info.get("identity_key") == active_id), "(unsaved)")
         result = quotas.get(name)
-        if result and result.get("windows"):
-            for line in quota_window_lines(result, indent):
-                print(line)
-            if result.get("cached"):
-                print(f"{indent}\033[0;90m(cached {format_duration(time.time() - result.get('at', time.time()))} ago)\033[0m")
-            low = min(w["remaining"] for w in result["windows"])
-            if low <= 20 and best:
-                print(f"{indent}\033[0;33m→ low: switch with 'swapacc {name} {best[0]}' ({best[1]:.0f}% left)\033[0m")
-        elif result:
-            err = result.get("error", "unknown")
-            if err.startswith("stale token"):
-                err = f"stale token (run {name} once to refresh)"
-            print(f"{indent}\033[0;90mquota: {err}\033[0m")
+        if result and str(result.get("error", "")).startswith("stale token") and not result.get("windows"):
+            result = {**result, "error": f"stale token (run {name} once to refresh)"}
+        for line in account_card(alias, active["label"], result, True):
+            print(line)
+        if result and result.get("windows") and usable_left(result["windows"]) <= 20 and best:
+            print(f"    \033[0;33m→ low: 'swapacc {name} n' or 'swapacc {name} {best[0]}' ({best[1]:.0f}% left){RESET}")
     print()
 
 
@@ -1439,7 +1526,7 @@ def print_help(plugins: dict):
     print("  swapacc <cli> <alias|email>           Quick-switch directly to a saved account")
     print("  swapacc <cli> save|s [alias]          Save current session (never overwrites other accounts)")
     print("  swapacc <cli> switch|sw|u <alias>     Switch active session")
-    print("  swapacc <cli> next|n|r                Rotate to next saved account (round-robin)")
+    print("  swapacc <cli> next|n|r                Rotate to the next saved account with 5h quota left")
     print("  swapacc <cli> rm|d <alias>            Remove a saved account profile")
     print(f"  swapacc [<cli>] sync|sy [host] [-p N] Sync accounts & swapacc to remote host (default: {default_host or 'none set'})")
     print("  swapacc plugins                       List built-in and custom CLI plugins")

@@ -995,7 +995,7 @@ check_swapacc() {
         return
     fi
 
-    if ! AGY_DIR="$test_dir" python3 "$REPO/user/swapacc.py" agy n >/dev/null 2>&1 \
+    if ! SWAPACC_NO_QUOTA=1 AGY_DIR="$test_dir" python3 "$REPO/user/swapacc.py" agy n >/dev/null 2>&1 \
         || ! grep -q "acc2@example.com" "$token_file"; then
         fail "swapacc agy rotate"
         rm -rf "$test_dir"
@@ -1102,7 +1102,7 @@ PY
     fi
     if ! HOME="$test_home" python3 "$REPO/user/swapacc.py" codex s cx2 >/dev/null 2>&1 \
         || ! HOME="$test_home" python3 "$REPO/user/swapacc.py" codex cx1 >/dev/null 2>&1 \
-        || ! HOME="$test_home" python3 "$REPO/user/swapacc.py" codex l 2>/dev/null | grep -q "ACTIVE.*cx1.*cx1@example.com"; then
+        || ! HOME="$test_home" python3 "$REPO/user/swapacc.py" codex l 2>/dev/null | grep -q "👉 .*cx1.*cx1@example.com"; then
         fail "swapacc codex direct switch / list"
         rm -rf "$test_home"
         return
@@ -1218,7 +1218,7 @@ PY
     local strip='s/\x1b\[[0-9;]*m//g'
 
     out=$(env "${env_args[@]}" python3 "$REPO/user/swapacc.py" agy list 2>&1 | sed "$strip")
-    if ! echo "$out" | grep -q "a1 .*Gemini 50% ↻.* · Claude/GPT 0% ↻"; then
+    if ! echo "$out" | grep -q "a1  q1@example.com" || ! echo "$out" | grep -q "Gemini *▰.* 50% ↻.*Claude/GPT *▱* *0% ↻"; then
         fail "swapacc agy quota pools ($out)"
         kill "$stub_pid" 2>/dev/null; rm -rf "$test_home"; return
     fi
@@ -1231,29 +1231,45 @@ echo '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"G
 SH
     chmod +x "$test_home/bin/agy"
     out=$(env "${env_args[@]}" SWAPACC_AGY_CMD="$test_home/bin/agy" python3 "$REPO/user/swapacc.py" agy list 2>&1 | sed "$strip")
-    if ! echo "$out" | grep -q "a1 .*Gemini 7d 22% ↻" || echo "$out" | grep -q "Gemini 5h"; then
+    if ! echo "$out" | grep -q "Gemini 7d .* 22% ↻" || ! echo "$out" | grep -q "Gemini 5h .*off"; then
         fail "swapacc agy /usage buckets ($out)"
         kill "$stub_pid" 2>/dev/null; rm -rf "$test_home"; return
     fi
     out=$(env "${env_args[@]}" python3 "$REPO/user/swapacc.py" claude list 2>&1 | sed "$strip")
-    if ! echo "$out" | grep -q "Quota left: *5h 70%"; then
+    if ! echo "$out" | grep -q "5h  *▰.* 70%"; then
         fail "swapacc claude quota ($out)"
         kill "$stub_pid" 2>/dev/null; rm -rf "$test_home"; return
     fi
     out=$(env "${env_args[@]}" python3 "$REPO/user/swapacc.py" codex list 2>&1 | sed "$strip")
-    if ! echo "$out" | grep -q "Quota left: *5h 75% ↻"; then
+    if ! echo "$out" | grep -q "5h  *▰.* 75% ↻"; then
         fail "swapacc codex quota ($out)"
         kill "$stub_pid" 2>/dev/null; rm -rf "$test_home"; return
     fi
     out=$(env "${env_args[@]}" python3 "$REPO/user/swapacc.py" 2>&1 | sed "$strip")
-    if ! echo "$out" | grep -q "^ *5h  ▰.*  70% ↻" || ! echo "$out" | grep -q "codex .*x@example.com"; then
+    if ! echo "$out" | grep -q "^ *5h  *▰.* 70% ↻" || ! echo "$out" | grep -q "(unsaved)  x@example.com"; then
         fail "swapacc summary live quota ($out)"
+        kill "$stub_pid" 2>/dev/null; rm -rf "$test_home"; return
+    fi
+    # Rotation only lands on an account whose 5h limit has quota left.
+    local agy_dir="$test_home/.gemini/antigravity-cli"
+    mkdir -p "$agy_dir/accounts/a2"
+    printf '{"id_token_email":"q2@example.com","token":{"access_token":"old","expiry":"2000-01-01T00:00:00Z","refresh_token":"r2"}}' \
+        > "$agy_dir/accounts/a2/antigravity-oauth-token"
+    cp "$agy_dir/accounts/a1/antigravity-oauth-token" "$agy_dir/antigravity-oauth-token"
+    out=$(env "${env_args[@]}" python3 "$REPO/user/swapacc.py" agy n 2>&1 | sed "$strip")
+    if ! grep -q "q2@example.com" "$agy_dir/antigravity-oauth-token"; then
+        fail "swapacc rotate to account with quota ($out)"
+        kill "$stub_pid" 2>/dev/null; rm -rf "$test_home"; return
+    fi
+    if env "${env_args[@]}" SWAPACC_AGY_CMD="$test_home/bin/agy" python3 "$REPO/user/swapacc.py" agy n >/dev/null 2>&1 \
+        || ! grep -q "q2@example.com" "$agy_dir/antigravity-oauth-token"; then
+        fail "swapacc rotate skips accounts without 5h quota"
         kill "$stub_pid" 2>/dev/null; rm -rf "$test_home"; return
     fi
 
     kill "$stub_pid" 2>/dev/null; wait "$stub_pid" 2>/dev/null
     out=$(env "${env_args[@]}" python3 "$REPO/user/swapacc.py" agy list 2>&1 | sed "$strip")
-    if ! echo "$out" | grep -q "a1 .*Gemini 7d 22%.*(cached"; then
+    if ! echo "$out" | grep -q "a1  q1@example.com.*(cached" || ! echo "$out" | grep -q "Gemini 7d .* 22%"; then
         fail "swapacc quota cache fallback ($out)"
         rm -rf "$test_home"; return
     fi
