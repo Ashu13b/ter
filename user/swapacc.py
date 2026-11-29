@@ -715,7 +715,7 @@ def pick_rotation_target(spec: dict, accounts: list, order: list):
         if not info or "error" in info:
             continue
         key = info["identity_key"]
-        entry = cache.get(key)
+        entry = cache.get(quota_cache_key(spec, key))
         if isinstance(entry, dict) and entry.get("windows") and usable_left(entry["windows"]) <= 0:
             resets = [w["resets_at"] for w in entry["windows"] if w["remaining"] <= 0 and w.get("resets_at")]
             if resets and min(resets) > now:  # recheck live once the earliest cap has reset
@@ -771,6 +771,11 @@ def delete_account(spec: dict, name: str) -> bool:
 QUOTA_TIMEOUT = 8
 CACHE_DIR = expand_path(os.environ.get("XDG_CACHE_HOME") or "~/.cache") / "ter"
 QUOTA_CACHE = CACHE_DIR / "swapacc-quota.json"
+
+
+def quota_cache_key(spec: dict, identity_key) -> str:
+    """One email can hold accounts on several CLIs (agy and claude), so cache entries are per CLI."""
+    return f"{spec['name']}:{identity_key}"
 OAUTH_CLIENT_CACHE = CACHE_DIR / "swapacc-oauth-client.json"
 GOOGLE_TOKEN_URL = os.environ.get("SWAPACC_GOOGLE_TOKEN_URL", "https://oauth2.googleapis.com/token")
 AGY_API_BASE = os.environ.get("SWAPACC_AGY_API_BASE", "https://cloudcode-pa.googleapis.com")
@@ -1020,7 +1025,7 @@ def fetch_quota(spec: dict, token_path: Path, identity_key: str):
         err = str(e)
     except Exception as e:
         err = type(e).__name__
-    cached = load_json_file(QUOTA_CACHE).get(identity_key)
+    cached = load_json_file(QUOTA_CACHE).get(quota_cache_key(spec, identity_key))
     if isinstance(cached, dict) and cached.get("windows"):
         return {**cached, "cached": True, "error": err}
     return {"error": err}
@@ -1035,7 +1040,7 @@ def fetch_quotas(spec: dict, targets: list[tuple[str, Path]]) -> dict:
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(workers, len(unique) or 1)) as pool:
         futures = {key: pool.submit(fetch_quota, spec, path, key) for key, path in unique.items()}
         results = {key: fut.result() for key, fut in futures.items()}
-    fresh = {k: {"windows": v["windows"], "at": v["at"]} for k, v in results.items()
+    fresh = {quota_cache_key(spec, k): {"windows": v["windows"], "at": v["at"]} for k, v in results.items()
              if v and v.get("windows") and not v.get("cached")}
     if fresh:
         with _quota_cache_lock:  # the summary fetches several CLIs at once
@@ -1203,13 +1208,15 @@ def usable_left(windows: list) -> float:
     return max(min(found.get(k, 0.0) for k in keys) for found in by_group.values())
 
 
-def saved_readiness(saved: list, active_id):
+def saved_readiness(spec: dict, saved: list, active_id):
     """From the quota cache (no network): counts of saved accounts usable now or empty, and the best spare."""
     cache = load_json_file(QUOTA_CACHE)
     ready = empty = 0
     best, oldest = None, None
     for alias, info in saved:
-        entry = cache.get((info or {}).get("identity_key"))
+        if not info or "error" in info:
+            continue
+        entry = cache.get(quota_cache_key(spec, info["identity_key"]))
         if not isinstance(entry, dict) or not entry.get("windows"):
             continue
         left = usable_left(entry["windows"])
@@ -1246,7 +1253,7 @@ def cmd_summary(plugins: dict):
     for name in sorted(plugins):
         active, saved = rows[name]
         active_id = active.get("identity_key") if active and "error" not in active else None
-        ready, empty, best, oldest = saved_readiness(saved, active_id)
+        ready, empty, best, oldest = saved_readiness(plugins[name], saved, active_id)
         counts = f"{len(saved)} saved"
         if ready or empty:
             counts += f" · {ready} ready" + (f" · {empty} empty" if empty else "")

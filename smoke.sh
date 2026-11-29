@@ -1273,6 +1273,13 @@ SH
         fail "swapacc quota cache fallback ($out)"
         rm -rf "$test_home"; return
     fi
+    # Same email on agy and claude: claude's cache fallback must not show agy's Gemini limits.
+    printf '{"oauthAccount":{"emailAddress":"q1@example.com"}}' > "$test_home/.claude.json"
+    out=$(env "${env_args[@]}" python3 "$REPO/user/swapacc.py" claude list 2>&1 | sed "$strip")
+    if echo "$out" | grep -q "Gemini"; then
+        fail "swapacc quota cache shared across CLIs ($out)"
+        rm -rf "$test_home"; return
+    fi
     if [ "$(stat -c %a "$test_home/cache/ter/swapacc-quota.json" 2>/dev/null)" != "600" ]; then
         fail "swapacc quota cache permissions"
         rm -rf "$test_home"; return
