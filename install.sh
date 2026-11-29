@@ -481,7 +481,7 @@ snapshot_aux_file "$HOME/.termux/shell"
 snapshot_aux_file "$HOME/.tmux.conf"
 snapshot_aux_file "$HOME/.bashrc"
 snapshot_aux_file "$HOME/.zshrc"
-snapshot_aux_file "$HOME/.local/bin/agy-account"
+snapshot_aux_file "$HOME/.local/bin/swapacc"
 snapshot_aux_file "$HOME/.local/bin/airlink"
 snapshot_aux_file "$HOME/.local/bin/url-heal"
 snapshot_aux_file "$HOME/.local/bin/qr"
@@ -636,14 +636,14 @@ if [ -d "$REPO_DIR/extras" ]; then
     cp -R "$REPO_DIR/extras"/. "$TARGET/extras"/
 fi
 
-if [ -f "$REPO_DIR/user/agy-account.py" ]; then
+if [ -f "$REPO_DIR/user/swapacc.py" ]; then
     mkdir -p "$HOME/.local/bin"
-    cp "$REPO_DIR/user/agy-account.py" "$HOME/.local/bin/agy-account"
-    chmod +x "$HOME/.local/bin/agy-account"
+    cp "$REPO_DIR/user/swapacc.py" "$HOME/.local/bin/swapacc"
+    chmod +x "$HOME/.local/bin/swapacc"
     if command -v termux-fix-shebang >/dev/null 2>&1; then
-        termux-fix-shebang "$HOME/.local/bin/agy-account" >/dev/null 2>&1 || true
+        termux-fix-shebang "$HOME/.local/bin/swapacc" >/dev/null 2>&1 || true
     fi
-    success "agy-account deployed to ~/.local/bin/agy-account"
+    success "swapacc deployed to ~/.local/bin/swapacc"
 fi
 
 if [ -f "$REPO_DIR/user/airlink.py" ]; then

@@ -9,6 +9,6 @@
         "ADB": ["adb-sysinfo", "adb-audit", "adb-manage", "adb-apk", "adb-logcat", "adb-screengrab", "app (install|audit|freeze|unfreeze|list|export|open)", "setabout"],
         "STABILITY": ["optimize (status|fix|run|list|log)"],
         "REGISTRY": ["apps list", "alm (list|add|edit|reload)", "tabname"],
-        "AI / AUTH": ["agy (account)", "agy-account (list|switch|next|save|sync)", "airlink (web|qr|open)", "qr", "url-heal", "auth-code", "codext", "opencode"]
+        "AI / AUTH": ["swapacc (list|<cli>|plugins|sync)", "airlink (web|qr|catch|open)", "qr", "url-heal", "auth-code", "codext", "opencode"]
     }
 }

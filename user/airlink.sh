@@ -32,8 +32,8 @@ if [ -n "${BASH_VERSION:-}" ]; then
         if [ -f "$HOME/.ssh/config" ]; then
             nodes=$(grep -E '^Host ' "$HOME/.ssh/config" | grep -v '\*' | awk '{$1=""; print $0}')
         fi
-        local common_cmds="agy gh claude tailscale jupyter gcloud code login reauth"
-        local flags="--qr --open --clip --local --no-save --no-launch --reauth --login -h --help"
+        local common_cmds="agy codex claude opencode gh tailscale jupyter gcloud catch code login reauth"
+        local flags="--qr --open --clip --local --relay --no-save --no-launch --reauth --login -h --help"
         if [ "$COMP_CWORD" -eq 1 ]; then
             COMPREPLY=($(compgen -W "$nodes $common_cmds $flags" -- "$cur"))
         elif [ "$COMP_CWORD" -eq 2 ]; then
@@ -49,8 +49,11 @@ elif [ -n "${ZSH_VERSION:-}" ]; then
         fi
         common_cmds=(
             'agy:Antigravity CLI'
-            'gh:GitHub CLI'
+            'codex:OpenAI Codex CLI'
             'claude:Claude Code CLI'
+            'opencode:OpenCode CLI'
+            'gh:GitHub CLI'
+            'catch:Catch 127.0.0.1 redirect on Phone B'
             'tailscale:Tailscale VPN'
             'jupyter:Jupyter Notebook server'
             'gcloud:Google Cloud SDK'

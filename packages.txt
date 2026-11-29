@@ -11,13 +11,13 @@ zsh
 bash
 git
 gh                  # ter wizard, airlink
-openssh             # ssh + scp: airlink, agy-account, rsyn
+openssh             # ssh + scp: airlink, swapacc, rsyn
 ca-certificates     # TLS trust store for curl/gh/gcloud bootstrap
 tmux                # ter tmux; config installed, autostart stays off
 
 # ── Languages ──
 libc++              # C++ runtime (essential for node & native modules)
-python              # optimize, adb-*, airlink, agy-account, myip, make_motd.py
+python              # optimize, adb-*, airlink, swapacc, myip, make_motd.py
 python-pip          # installs airlink's qrcode module
 nodejs              # opencode and agent launchers
 

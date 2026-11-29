@@ -4,7 +4,7 @@
 set -u
 
 REPO="$(cd "$(dirname "$0")" && pwd)"
-EXPECT="re cls scan adbcon optimize tabname apps ter dvop adb-apk codext app agy-account airlink url-heal qr auth-code myip mylan mydata mypub rsyn"
+EXPECT="re cls scan adbcon optimize tabname apps ter dvop adb-apk codext app swapacc airlink url-heal qr auth-code myip mylan mydata mypub rsyn"
 FAIL=0
 SMOKE_OUTPUT=$(mktemp "${TMPDIR:-/tmp}/ter-smoke.XXXXXX") || exit 1
 export TER_SKIP_OMZ=1
@@ -68,7 +68,7 @@ check_profile() {
     done
     if HOME="$test_home/set" PYTHONPATH="$REPO/user" python3 -c 'from adb_common import protected_packages as p; raise SystemExit(0 if "com.example.keep" in p() and "com.termux" in p() else 1)' \
         && HOME="$test_home/fresh" PYTHONPATH="$REPO/user" python3 -c 'from adb_common import protected_packages as p; raise SystemExit(0 if "com.example.keep" not in p() else 1)' \
-        && ! HOME="$test_home/fresh" env -u TNL_REMOTE -u AGY_SYNC_HOST python3 "$REPO/user/agy-account.py" sync >/dev/null 2>&1; then
+        && ! HOME="$test_home/fresh" env -u TNL_REMOTE -u AGY_SYNC_HOST python3 "$REPO/user/swapacc.py" agy sync >/dev/null 2>&1; then
         echo "  [ ok ] per-device profile"
     else
         fail "per-device profile"
@@ -164,12 +164,12 @@ check_isolated_install() {
         if [ "$shell" = "bash" ]; then
             HOME="$test_home" TMUX=ter-smoke TER_LOADED=1 TER_LOADED_PID=1 \
                 bash --noprofile --norc -c \
-                'source "$HOME/.bashrc"; type ter >/dev/null && type apps >/dev/null && type codext >/dev/null && type agy-account >/dev/null && type airlink >/dev/null && type url-heal >/dev/null && type qr >/dev/null && type auth-code >/dev/null && type opencode >/dev/null' \
+                'source "$HOME/.bashrc"; type ter >/dev/null && type apps >/dev/null && type codext >/dev/null && type swapacc >/dev/null && type airlink >/dev/null && type url-heal >/dev/null && type qr >/dev/null && type auth-code >/dev/null && type opencode >/dev/null' \
                 || loader_rc=1
         else
             HOME="$test_home" TMUX=ter-smoke TER_LOADED=1 TER_LOADED_PID=1 \
                 zsh -f -c \
-                'source "$HOME/.zshrc"; type ter >/dev/null && type apps >/dev/null && type codext >/dev/null && type agy-account >/dev/null && type airlink >/dev/null && type url-heal >/dev/null && type qr >/dev/null && type auth-code >/dev/null && type opencode >/dev/null' \
+                'source "$HOME/.zshrc"; type ter >/dev/null && type apps >/dev/null && type codext >/dev/null && type swapacc >/dev/null && type airlink >/dev/null && type url-heal >/dev/null && type qr >/dev/null && type auth-code >/dev/null && type opencode >/dev/null' \
                 || loader_rc=1
         fi
     done
@@ -933,114 +933,122 @@ check_tab_title() {
     rm -rf "$test_home"
 }
 
-check_agy_account() {
-    local test_dir
+check_swapacc() {
+    local test_dir test_home
     test_dir=$(mktemp -d "${TMPDIR:-/tmp}/ter-agy.XXXXXX") || { fail "could not create agy test dir"; return; }
     local token_file="$test_dir/antigravity-oauth-token"
     local accounts_dir="$test_dir/accounts"
 
-    # Test isolated save (both bare 2-letter default and custom alias), list, switch, next, rm
     mkdir -p "$accounts_dir"
     printf '{"id_token_email": "acc1@example.com", "token": {"expiry": "2026-10-30T10:00:00Z", "refresh_token": "ref1"}}' > "$token_file"
 
-    # Bare save -> should create 'ac' (first 2 letters of acc1)
-    if ! AGY_DIR="$test_dir" python3 "$REPO/user/agy-account.py" save >/dev/null 2>&1; then
-        fail "agy-account bare save"
+    if ! AGY_DIR="$test_dir" python3 "$REPO/user/swapacc.py" agy save >/dev/null 2>&1 \
+        || [ ! -f "$accounts_dir/ac/antigravity-oauth-token" ]; then
+        fail "swapacc agy bare save"
         rm -rf "$test_dir"
         return
     fi
 
-    if [ ! -f "$accounts_dir/ac/antigravity-oauth-token" ]; then
-        fail "agy-account default 2-letter alias saved file missing"
-        rm -rf "$test_dir"
-        return
-    fi
-
-    # Save second account with explicit custom alias
     printf '{"id_token_email": "acc2@example.com", "token": {"expiry": "2026-10-30T10:00:00Z", "refresh_token": "ref2"}}' > "$token_file"
-    AGY_DIR="$test_dir" python3 "$REPO/user/agy-account.py" save custom2 >/dev/null 2>&1
-
+    AGY_DIR="$test_dir" python3 "$REPO/user/swapacc.py" agy save custom2 >/dev/null 2>&1
     if [ ! -f "$accounts_dir/custom2/antigravity-oauth-token" ]; then
-        fail "agy-account custom alias saved file missing"
+        fail "swapacc agy custom alias save"
         rm -rf "$test_dir"
         return
     fi
 
-    # Switch back to ac
-    if ! AGY_DIR="$test_dir" python3 "$REPO/user/agy-account.py" switch ac >/dev/null 2>&1; then
-        fail "agy-account switch"
+    if AGY_DIR="$test_dir" python3 "$REPO/user/swapacc.py" agy save ac >/dev/null 2>&1 \
+        || ! grep -q "acc1@example.com" "$accounts_dir/ac/antigravity-oauth-token"; then
+        fail "swapacc agy overwrite protection"
         rm -rf "$test_dir"
         return
     fi
 
-    if ! grep -q "acc1@example.com" "$token_file"; then
-        fail "agy-account active token not switched"
+    if AGY_DIR="$test_dir" python3 "$REPO/user/swapacc.py" agy save dup2 >/dev/null 2>&1; then
+        fail "swapacc agy duplicate email check"
         rm -rf "$test_dir"
         return
     fi
 
-    # Rotate (next) -> should switch to custom2
-    if ! AGY_DIR="$test_dir" python3 "$REPO/user/agy-account.py" next >/dev/null 2>&1; then
-        fail "agy-account next"
+    if ! AGY_DIR="$test_dir" python3 "$REPO/user/swapacc.py" agy save >/dev/null 2>&1 \
+        || ! grep -q "acc1@example.com" "$accounts_dir/ac/antigravity-oauth-token" \
+        || ! grep -q "acc2@example.com" "$accounts_dir/custom2/antigravity-oauth-token"; then
+        fail "swapacc agy bare save update"
         rm -rf "$test_dir"
         return
     fi
 
-    if ! grep -q "acc2@example.com" "$token_file"; then
-        fail "agy-account active token not rotated"
+    printf '{"id_token_email": "acct3@example.com", "token": {"expiry": null}}' > "$token_file"
+    if ! AGY_DIR="$test_dir" python3 "$REPO/user/swapacc.py" agy save >/dev/null 2>&1 \
+        || [ ! -f "$accounts_dir/acc/antigravity-oauth-token" ] \
+        || ! SWAPACC_NO_QUOTA=1 AGY_DIR="$test_dir" python3 "$REPO/user/swapacc.py" agy list >/dev/null 2>&1; then
+        fail "swapacc agy colliding prefix / null expiry"
+        rm -rf "$test_dir"
+        return
+    fi
+    AGY_DIR="$test_dir" python3 "$REPO/user/swapacc.py" agy rm acc >/dev/null 2>&1
+
+    if ! AGY_DIR="$test_dir" python3 "$REPO/user/swapacc.py" agy ac >/dev/null 2>&1 \
+        || ! grep -q "acc1@example.com" "$token_file"; then
+        fail "swapacc agy direct switch"
         rm -rf "$test_dir"
         return
     fi
 
-    # Delete ac
-    if ! AGY_DIR="$test_dir" python3 "$REPO/user/agy-account.py" rm ac >/dev/null 2>&1; then
-        fail "agy-account rm"
+    if ! AGY_DIR="$test_dir" python3 "$REPO/user/swapacc.py" agy n >/dev/null 2>&1 \
+        || ! grep -q "acc2@example.com" "$token_file"; then
+        fail "swapacc agy rotate"
         rm -rf "$test_dir"
         return
     fi
 
-    if [ -d "$accounts_dir/ac" ]; then
-        fail "agy-account rm directory not deleted"
+    if ! AGY_DIR="$test_dir" python3 "$REPO/user/swapacc.py" agy rm ac >/dev/null 2>&1 \
+        || [ -d "$accounts_dir/ac" ]; then
+        fail "swapacc agy rm"
         rm -rf "$test_dir"
         return
     fi
 
-    # Path traversal protection tests
-    if AGY_DIR="$test_dir" python3 "$REPO/user/agy-account.py" rm .. >/dev/null 2>&1; then
-        fail "agy-account did not reject path traversal in rm"
-        rm -rf "$test_dir"
-        return
-    fi
-    if [ ! -d "$test_dir" ]; then
-        fail "agy-account rm .. deleted parent directory!"
-        return
-    fi
-
-    if AGY_DIR="$test_dir" python3 "$REPO/user/agy-account.py" save "../../escaped" >/dev/null 2>&1; then
-        fail "agy-account did not reject path traversal in save"
+    if AGY_DIR="$test_dir" python3 "$REPO/user/swapacc.py" agy rm .. >/dev/null 2>&1 \
+        || [ ! -d "$test_dir" ] \
+        || AGY_DIR="$test_dir" python3 "$REPO/user/swapacc.py" agy save "../../escaped" >/dev/null 2>&1; then
+        fail "swapacc path traversal protection"
         rm -rf "$test_dir"
         return
     fi
 
-    # Test parse_host_port behavior and command injection protection
-    local parsed_host
-    parsed_host=$(TNL_REMOTE=myserver AGY_SYNC_HOST= python3 -c "import sys; sys.path.insert(0, '$REPO/user'); from importlib.machinery import SourceFileLoader; mod = SourceFileLoader('agy', '$REPO/user/agy-account.py').load_module(); print(mod.parse_host_port('')[0], mod.parse_host_port('myhost:2222')[1])" 2>/dev/null)
-    if [ "$parsed_host" != "myserver 2222" ]; then
-        fail "agy-account host/port parsing"
+    if AGY_DIR="$test_dir" python3 "$REPO/user/swapacc.py" agy save -h >/dev/null 2>&1 && [ -d "$accounts_dir/-h" ]; then
+        fail "swapacc created '-h' alias"
         rm -rf "$test_dir"
         return
     fi
 
-    local injection_check
+    local hook_out
+    hook_out=$(AGY_DIR="$test_dir" python3 "$REPO/user/swapacc.py" --hook-info agy 2>/dev/null)
+    if ! echo "$hook_out" | grep -q '"plugin": "agy"'; then
+        fail "swapacc --hook-info agy ($hook_out)"
+        rm -rf "$test_dir"
+        return
+    fi
+
+    local parsed_host injection_check
+    parsed_host=$(TNL_REMOTE=myserver AGY_SYNC_HOST= python3 -c "import sys; sys.path.insert(0, '$REPO/user'); from importlib.machinery import SourceFileLoader; mod = SourceFileLoader('swapacc', '$REPO/user/swapacc.py').load_module(); print(mod.parse_host_port('')[0], mod.parse_host_port('myhost:2222')[1], mod.parse_host_port('[::1]:2222'))" 2>/dev/null)
+    if [ "$parsed_host" != "myserver 2222 ('::1', '2222')" ]; then
+        fail "swapacc host/port parsing ($parsed_host)"
+        rm -rf "$test_dir"
+        return
+    fi
+
     injection_check=$(python3 -c "
 import sys; sys.path.insert(0, '$REPO/user')
 from importlib.machinery import SourceFileLoader
-mod = SourceFileLoader('agy', '$REPO/user/agy-account.py').load_module()
-try:
-    mod.parse_host_port('myserver; bad')
-    print('FAIL_HOST')
-except ValueError:
-    pass
+mod = SourceFileLoader('swapacc', '$REPO/user/swapacc.py').load_module()
+for bad_host in ('myserver; bad', '-Fbad', 'myserver\nbad'):
+    try:
+        mod.parse_host_port(bad_host)
+        print('FAIL_HOST')
+    except ValueError:
+        pass
 try:
     mod.parse_host_port('myserver', port_override='bad_port')
     print('FAIL_PORT')
@@ -1049,13 +1057,194 @@ except ValueError:
 print('OK')
 " 2>/dev/null)
     if [ "$injection_check" != "OK" ]; then
-        fail "agy-account parse_host_port command injection check ($injection_check)"
+        fail "swapacc parse_host_port check ($injection_check)"
         rm -rf "$test_dir"
         return
     fi
-
-    echo "  [ ok ] agy-account operations"
     rm -rf "$test_dir"
+
+    test_home=$(mktemp -d "${TMPDIR:-/tmp}/ter-swapacc.XXXXXX") || { fail "could not create swapacc test dir"; return; }
+    mkdir -p "$test_home/.codex" "$test_home/.claude" "$test_home/.local/share/opencode" "$test_home/.config/ter/account-plugins"
+
+    # 1. Verify built-in plugins + summary output
+    if ! HOME="$test_home" python3 "$REPO/user/swapacc.py" plugins 2>/dev/null | grep -q "codex"; then
+        fail "swapacc plugins missing built-in codex"
+        rm -rf "$test_home"
+        return
+    fi
+
+    # 2. Codex plugin (JWT email extraction, save, non-overwrite, direct switch)
+    HOME="$test_home" python3 - <<'PY'
+import base64, json, os, pathlib
+def mk_jwt(email):
+    hdr = base64.urlsafe_b64encode(b'{"alg":"none"}').decode().rstrip("=")
+    pay = base64.urlsafe_b64encode(json.dumps({"email": email}).encode()).decode().rstrip("=")
+    return f"{hdr}.{pay}.sig"
+h = pathlib.Path(os.environ["HOME"])
+(h / ".codex/auth.json").write_text(json.dumps({"auth_mode": "chatgpt", "tokens": {"id_token": mk_jwt("cx1@example.com"), "refresh_token": "r1"}}))
+PY
+    if ! HOME="$test_home" python3 "$REPO/user/swapacc.py" codex s cx1 >/dev/null 2>&1; then
+        fail "swapacc codex save"
+        rm -rf "$test_home"
+        return
+    fi
+    HOME="$test_home" python3 - <<'PY'
+import base64, json, os, pathlib
+hdr = base64.urlsafe_b64encode(b'{"alg":"none"}').decode().rstrip("=")
+pay = base64.urlsafe_b64encode(json.dumps({"email": "cx2@example.com"}).encode()).decode().rstrip("=")
+h = pathlib.Path(os.environ["HOME"])
+(h / ".codex/auth.json").write_text(json.dumps({"auth_mode": "chatgpt", "tokens": {"id_token": f"{hdr}.{pay}.sig", "refresh_token": "r2"}}))
+PY
+    if HOME="$test_home" python3 "$REPO/user/swapacc.py" codex s cx1 >/dev/null 2>&1; then
+        fail "swapacc codex allowed overwriting different account"
+        rm -rf "$test_home"
+        return
+    fi
+    if ! HOME="$test_home" python3 "$REPO/user/swapacc.py" codex s cx2 >/dev/null 2>&1 \
+        || ! HOME="$test_home" python3 "$REPO/user/swapacc.py" codex cx1 >/dev/null 2>&1 \
+        || ! HOME="$test_home" python3 "$REPO/user/swapacc.py" codex l 2>/dev/null | grep -q "ACTIVE.*cx1.*cx1@example.com"; then
+        fail "swapacc codex direct switch / list"
+        rm -rf "$test_home"
+        return
+    fi
+    if ! SWAPACC_NO_QUOTA=1 HOME="$test_home" python3 "$REPO/user/swapacc.py" list 2>/dev/null | grep -q "cx2@example.com"; then
+        fail "swapacc list shows saved accounts across CLIs"
+        rm -rf "$test_home"
+        return
+    fi
+
+    # 3. Claude plugin (.credentials.json + companion ~/.claude.json preserving extra keys)
+    printf '{"claudeAiOauth":{"refreshToken":"cr1","expiresAt":1800000000000,"subscriptionType":"max"}}\n' > "$test_home/.claude/.credentials.json"
+    printf '{"keepSetting":42,"oauthAccount":{"emailAddress":"cl1@example.com"},"userID":"u1"}\n' > "$test_home/.claude.json"
+    HOME="$test_home" python3 "$REPO/user/swapacc.py" claude s c1 >/dev/null 2>&1
+    printf '{"claudeAiOauth":{"refreshToken":"cr2","expiresAt":1800000000000,"subscriptionType":"pro"}}\n' > "$test_home/.claude/.credentials.json"
+    printf '{"keepSetting":42,"oauthAccount":{"emailAddress":"cl2@example.com"},"userID":"u2"}\n' > "$test_home/.claude.json"
+    HOME="$test_home" python3 "$REPO/user/swapacc.py" claude s c2 >/dev/null 2>&1
+    if ! HOME="$test_home" python3 "$REPO/user/swapacc.py" claude c1 >/dev/null 2>&1 \
+        || ! grep -q '"cl1@example.com"' "$test_home/.claude.json" \
+        || ! grep -q '"keepSetting": 42' "$test_home/.claude.json"; then
+        fail "swapacc claude companion json restore"
+        rm -rf "$test_home"
+        return
+    fi
+
+    # 4. OpenCode plugin (provider fallback + fingerprint uniqueness)
+    printf '{"openrouter":{"type":"api","key":"k1"}}\n' > "$test_home/.local/share/opencode/auth.json"
+    HOME="$test_home" python3 "$REPO/user/swapacc.py" opencode s oc1 >/dev/null 2>&1
+    printf '{"openrouter":{"type":"api","key":"k2"}}\n' > "$test_home/.local/share/opencode/auth.json"
+    if HOME="$test_home" python3 "$REPO/user/swapacc.py" opencode s oc1 >/dev/null 2>&1; then
+        fail "swapacc opencode overwrote distinct key fingerprint"
+        rm -rf "$test_home"
+        return
+    fi
+
+    # 5. Drop-in custom JSON plugin
+    if ! HOME="$test_home" python3 "$REPO/user/swapacc.py" plugin init mycli >/dev/null 2>&1; then
+        fail "swapacc plugin init"
+        rm -rf "$test_home"
+        return
+    fi
+    mkdir -p "$test_home/.mycli"
+    printf '{"email":"custom@example.com","refresh_token":"mr1"}\n' > "$test_home/.mycli/auth.json"
+    if ! HOME="$test_home" python3 "$REPO/user/swapacc.py" mycli s m1 >/dev/null 2>&1 \
+        || [ ! -f "$test_home/.mycli/accounts/m1/auth.json" ]; then
+        fail "swapacc custom json plugin save"
+        rm -rf "$test_home"
+        return
+    fi
+
+    echo "  [ ok ] swapacc multi-CLI plugin operations"
+    rm -rf "$test_home"
+    check_swapacc_quota
+}
+
+check_swapacc_quota() {
+    local test_home stub_pid port out
+    test_home=$(mktemp -d "${TMPDIR:-/tmp}/ter-quota.XXXXXX") || { fail "could not create quota test home"; return; }
+    mkdir -p "$test_home/.gemini/antigravity-cli/accounts/a1" "$test_home/.claude" "$test_home/.codex"
+
+    # Local stub for the Google token, agy, Claude and Codex usage endpoints.
+    python3 - "$test_home/port" >/dev/null 2>&1 <<'PY' &
+import json, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+class H(BaseHTTPRequestHandler):
+    def reply(self, code, body):
+        data = json.dumps(body).encode()
+        self.send_response(code); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if self.path == "/token":
+            return self.reply(200, {"access_token": "AT"})
+        if self.path == "/v1internal:fetchAvailableModels" and self.headers.get("Authorization") == "Bearer AT":
+            return self.reply(200, {"models": {
+                "gemini-3-flash": {"quotaInfo": {"remainingFraction": 0.5, "resetTime": "2099-01-01T00:00:00Z"}},
+                "claude-sonnet": {"quotaInfo": {"resetTime": "2099-01-02T00:00:00Z"}},
+                "chat_1": {"isInternal": True, "quotaInfo": {"remainingFraction": 1}}}})
+        self.reply(401, {})
+    def do_GET(self):
+        if self.path == "/api/oauth/usage" and self.headers.get("anthropic-beta"):
+            return self.reply(200, {"five_hour": {"utilization": 30.0, "resets_at": "2099-01-01T00:00:00+00:00"}})
+        if self.path == "/wham/usage" and self.headers.get("ChatGPT-Account-Id") == "acct":
+            return self.reply(200, {"rate_limit": {"primary_window": {"used_percent": 25, "limit_window_seconds": 18000, "reset_after_seconds": 600}}})
+        self.reply(404, {})
+    def log_message(self, *a): pass
+srv = HTTPServer(("127.0.0.1", 0), H)
+open(sys.argv[1], "w").write(str(srv.server_port))
+srv.serve_forever()
+PY
+    stub_pid=$!
+    for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$test_home/port" ] && break; sleep 0.3; done
+    port=$(cat "$test_home/port" 2>/dev/null)
+    if [ -z "$port" ]; then
+        fail "swapacc quota stub server did not start"
+        kill "$stub_pid" 2>/dev/null; rm -rf "$test_home"; return
+    fi
+
+    printf '{"id_token_email":"q1@example.com","token":{"access_token":"old","expiry":"2000-01-01T00:00:00Z","refresh_token":"r1"}}' \
+        > "$test_home/.gemini/antigravity-cli/accounts/a1/antigravity-oauth-token"
+    printf '{"claudeAiOauth":{"accessToken":"c","refreshToken":"r","expiresAt":4102444800000}}' > "$test_home/.claude/.credentials.json"
+    printf '{"oauthAccount":{"emailAddress":"c@example.com"}}' > "$test_home/.claude.json"
+    local jwt
+    jwt="e30.$(printf '{"exp":4102444800}' | base64 | tr -d '=\n' | tr '/+' '_-').sig"
+    printf '{"tokens":{"access_token":"%s","account_id":"acct","refresh_token":"r"},"email":"x@example.com"}' "$jwt" > "$test_home/.codex/auth.json"
+
+    local env_args=(HOME="$test_home" XDG_CACHE_HOME="$test_home/cache"
+        AGY_OAUTH_CLIENT_ID=id AGY_OAUTH_CLIENT_SECRET=secret
+        SWAPACC_GOOGLE_TOKEN_URL="http://127.0.0.1:$port/token"
+        SWAPACC_AGY_API_BASE="http://127.0.0.1:$port"
+        SWAPACC_CLAUDE_API_BASE="http://127.0.0.1:$port"
+        SWAPACC_CODEX_API_BASE="http://127.0.0.1:$port")
+    local strip='s/\x1b\[[0-9;]*m//g'
+
+    out=$(env "${env_args[@]}" python3 "$REPO/user/swapacc.py" agy list 2>&1 | sed "$strip")
+    if ! echo "$out" | grep -q "a1 .*Gemini 50% ↻.* · Claude/GPT 0% ↻"; then
+        fail "swapacc agy quota pools ($out)"
+        kill "$stub_pid" 2>/dev/null; rm -rf "$test_home"; return
+    fi
+    out=$(env "${env_args[@]}" python3 "$REPO/user/swapacc.py" claude list 2>&1 | sed "$strip")
+    if ! echo "$out" | grep -q "Quota left: *5h 70%"; then
+        fail "swapacc claude quota ($out)"
+        kill "$stub_pid" 2>/dev/null; rm -rf "$test_home"; return
+    fi
+    out=$(env "${env_args[@]}" python3 "$REPO/user/swapacc.py" codex list 2>&1 | sed "$strip")
+    if ! echo "$out" | grep -q "Quota left: *5h 75% ↻"; then
+        fail "swapacc codex quota ($out)"
+        kill "$stub_pid" 2>/dev/null; rm -rf "$test_home"; return
+    fi
+
+    kill "$stub_pid" 2>/dev/null; wait "$stub_pid" 2>/dev/null
+    out=$(env "${env_args[@]}" python3 "$REPO/user/swapacc.py" agy list 2>&1 | sed "$strip")
+    if ! echo "$out" | grep -q "a1 .*Gemini 50%.*(cached"; then
+        fail "swapacc quota cache fallback ($out)"
+        rm -rf "$test_home"; return
+    fi
+    if [ "$(stat -c %a "$test_home/cache/ter/swapacc-quota.json" 2>/dev/null)" != "600" ]; then
+        fail "swapacc quota cache permissions"
+        rm -rf "$test_home"; return
+    fi
+
+    echo "  [ ok ] swapacc quota lookup & cache"
+    rm -rf "$test_home"
 }
 
 check_airlink() {
@@ -1139,6 +1328,54 @@ finally:
         return
     fi
 
+    # Test loopback redirect extraction, /meta endpoint, and 127.0.0.1 callback replay
+    local cb_test
+    cb_test=$(python3 -c "
+import sys, json, threading, http.server, socketserver, urllib.request, urllib.parse
+sys.path.insert(0, '$REPO/user')
+import airlink
+
+got_cb = []
+class MockOAuthServer(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        got_cb.append(self.path)
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b'OK')
+
+mock = socketserver.TCPServer(('127.0.0.1', 0), MockOAuthServer)
+mock_port = mock.server_address[1]
+threading.Thread(target=mock.serve_forever, daemon=True).start()
+try:
+    oauth_url = f'https://auth.example.com/authorize?redirect_uri=http%3A%2F%2F127.0.0.1%3A{mock_port}%2Fauth%2Fcallback&state=st1'
+    lb = airlink.extract_loopback_redirect(oauth_url)
+    assert lb and lb['port'] == mock_port, f'bad lb {lb}'
+    recv = []
+    srv = airlink.AirLinkServer(oauth_url, 'codex', lambda p: recv.append(p), loopback_info=lb)
+    srv.start()
+    try:
+        with urllib.request.urlopen(f'http://127.0.0.1:{srv.port}/meta?token={srv.auth_token}') as r:
+            meta = json.loads(r.read().decode())
+            assert meta['loopback_port'] == mock_port
+        cb_url = f'http://127.0.0.1:{mock_port}/auth/callback?code=code1234567890&state=st1'
+        data = urllib.parse.urlencode({'token': srv.auth_token, 'code': cb_url}).encode()
+        with urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{srv.port}/submit', data=data)) as r:
+            assert r.status == 200 and recv == [cb_url]
+        ok, msg = airlink.replay_loopback_callback(recv[0], expected_port=mock_port)
+        assert ok and got_cb == ['/auth/callback?code=code1234567890&state=st1'], f'replay failed {ok} {msg} {got_cb}'
+    finally:
+        srv.stop()
+finally:
+    mock.shutdown()
+    mock.server_close()
+print('OK')
+" 2>/dev/null)
+    if [ "$cb_test" != "OK" ]; then
+        fail "airlink loopback callback replay check ($cb_test)"
+        return
+    fi
+
     echo "  [ ok ] airlink suite operations"
 }
 
@@ -1166,7 +1403,7 @@ check_adb_validation
 check_net_heal
 check_codext_scope
 check_tab_title
-check_agy_account
+check_swapacc
 check_airlink
 check_ai_diagnostics
 # zsh doesn't support --noprofile; use -f instead.

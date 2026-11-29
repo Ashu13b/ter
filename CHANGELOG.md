@@ -12,12 +12,23 @@ All notable changes to TER are documented here.
 - `ter profile export` and `ter profile import` move personal files and
   secrets between phones in a passphrase-encrypted archive. `gnupg` is now a
   core package.
+- `swapacc` (also `ter account`) replaces `agy-account`. It saves, switches,
+  rotates, removes, and syncs accounts for `agy`, `codex`, `claude`, and
+  `opencode`, plus custom CLIs defined as JSON in
+  `~/.config/ter/account-plugins/`. `swapacc <cli> l` shows the quota left for
+  every saved account (agy, claude, codex), with the last good result cached in
+  `~/.cache/ter/swapacc-quota.json`. `swapacc l` lists every account across all
+  CLIs.
+- `airlink` now works with any CLI login: it replays `127.0.0.1` callbacks
+  (`airlink catch` on the second phone), offers a public relay with `--relay`
+  (`cloudflared` or an SSH VM), and saves new sessions through `swapacc`.
 
 ### Removed
 - `ter sync`, `user/opencode.sh` (use the installed `opencode` launcher),
   `extras/install-claude.sh` (use `ter install-ai claude`), `.context.md`,
   `DEVELOPMENT.md`, unused config variables, `style_link`, and the `agy-ac`,
   `agy-ls`, `agy-next`, and `kill-all-bg` aliases.
+- `agy-account` and `ter agy` (use `swapacc agy` or `ter account agy`).
 
 ### Fixed
 - `scan net` no longer falls back to a hardcoded network.

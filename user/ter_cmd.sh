@@ -365,7 +365,7 @@ EOF
         echo "  ter info      One-screen status (version, drift, pkgs)"
         echo "  ter shortcut  Pin shortcuts to home screen (add | list | rm)"
         echo "  ter perms     Grant Android/ColorOS permissions for foreground shortcuts"
-        echo "  ter account   Antigravity CLI account switcher & rotator (or agy-account)"
+        echo "  ter account   Multi-CLI account switcher & rotator (or swapacc)"
         echo "  ter install-ai Install clean AI agent suite (agy, codex, opencode, claude)"
         echo "  ter fix-dns   Refresh DNS resolver and pinned Google API hosts"
         echo ""
@@ -377,10 +377,10 @@ EOF
         return
     fi
 
-    # Manage Antigravity CLI accounts: ter account ... or ter agy ...
-    if [ "$1" = "account" ] || [ "$1" = "agy" ]; then
+    # Manage CLI accounts: ter account ... -> swapacc
+    if [ "$1" = "account" ] || [ "$1" = "swapacc" ]; then
         shift
-        agy-account "$@"
+        swapacc "$@"
         return
     fi
 

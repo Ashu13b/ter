@@ -68,12 +68,11 @@ All modular scripts are automatically sourced on terminal startup. They are orga
   * Auto-starts local `tinyproxy` (port 8888).
   * Injects Termux SSL certificate paths (`SSL_CERT_FILE`, `SSL_CERT_DIR`) and proxy environment variables (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `http_proxy`, `https_proxy`, `all_proxy`).
   * Fixes WebSockets and MCP server handshakes for OpenAI Codex CLI.
-* **`agy-account.sh` + `agy-account.py`**: Antigravity CLI (`agy`) multi-account manager:
-  * Rotates and switches saved Google OAuth profiles (`agy-account next`, `agy-account switch <alias>`).
-  * Seamlessly integrated into `ter account` and `agy account` subcommands.
-  * Preserves refreshed tokens and offers cross-device syncing via `agy-account sync`.
-* **`airlink.sh` + `airlink.py`**: Cross-device auth bridge & terminal URL toolkit:
-  * `airlink [node] <command...>` — Runs any CLI command locally or on remote VM, intercepts OAuth login URLs before screen soft-wrap occurs, hosts an ephemeral 1-page mobile gateway, auto-delivers authorization codes back to the terminal, and auto-saves tokens with `agy-account`.
+* **`swapacc.sh` + `swapacc.py`**: Plugin-based multi-CLI account manager (`agy`, `codex`, `claude`, `opencode`, + custom JSON plugins):
+  * Rotates and switches saved profiles (`swapacc <cli> n`, `swapacc <cli> <alias>`).
+  * Integrated with `ter account` and cross-device syncing via `swapacc sy <host>`.
+* **`airlink.sh` + `airlink.py`**: Generalized cross-device auth bridge & terminal URL toolkit:
+  * `airlink [node] <command...>` — Runs any CLI command locally or on a remote VM, intercepts OAuth/login URLs, hosts an ephemeral mobile gateway (LAN, `cloudflared`, or SSH VM relay), replays `127.0.0.1` callbacks, delivers codes back to the terminal, and auto-saves new sessions via `swapacc`.
   * `qr [text]` — Universal terminal ASCII QR code engine; zero arguments auto-reads clipboard, repairs broken links, and renders QR code.
   * `url-heal [url]` — Un-mangles soft-wrapped, newline-split, or WhatsApp-broken URLs into continuous single-line strings.
   * `auth-code [text]` — Extracts Google OAuth authorization codes (`4/0AX...`) from redirect URLs or messages.
@@ -224,7 +223,7 @@ curl -fsSL https://raw.githubusercontent.com/Ashu13b/ter/main/bootstrap.sh | bas
 ```
 This installs git, clones the repo, installs required packages (`packages.txt`), requests storage permission, and deploys configs. Add `--smoke` to run the smoke test afterward.
 
-**Choose what to install.** Core is always installed and includes every TER-made tool (`ter`, `airlink`, `agy-account`, `optimize`, `adbcon`, `scan`, `myip`, `rsyn`, and more) plus the packages they need and a few light starters from each area (`ripgrep`, `htop`, `unzip`, `socat`, `mosh`, `autossh`, `make`, `patchelf`, `proot-distro`, `llama-cpp`, `clinfo`). On first run a menu offers these bundles, or pass flags to skip it:
+**Choose what to install.** Core is always installed and includes every TER-made tool (`ter`, `airlink`, `swapacc`, `optimize`, `adbcon`, `scan`, `myip`, `rsyn`, and more) plus the packages they need and a few light starters from each area (`ripgrep`, `htop`, `unzip`, `socat`, `mosh`, `autossh`, `make`, `patchelf`, `proot-distro`, `llama-cpp`, `clinfo`). On first run a menu offers these bundles, or pass flags to skip it:
 
 - `standard` (default): editors and everyday tools.
 - `ai`: agy, Claude Code, Codex, opencode.

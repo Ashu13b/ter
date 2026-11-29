@@ -22,8 +22,8 @@ Welcome to the command line interface guide for the unified **TER OS** Termux en
 | `apps` | Registry | Termux plug-in app registry loader and manifest visualizer | `apps -h` |
 | `codext` | AI / Network | OpenAI Codex launcher with auto-tinyproxy and Termux TLS cert fixes | `codext --help` |
 | `opencode` | AI / Environment | OpenCode CLI launcher with Termux glibc bridge and title guard | `opencode --help` |
-| `agy-account` | AI / Account | Antigravity CLI account switcher, profile manager, and session rotator | `agy-account -h` |
-| `airlink` | AI / Auth | Cross-device auth bridge, mobile gateway, & terminal URL toolkit | `airlink -h` |
+| `swapacc` | AI / Account | Plugin-based multi-CLI account switcher (`agy`, `codex`, `claude`, `opencode`, + custom JSON plugins) | `swapacc -h` |
+| `airlink` | AI / Auth | Generalized cross-device auth bridge, mobile gateway/relay, `127.0.0.1` callback replay & URL toolkit | `airlink -h` |
 | `url-heal` | Utility | Fixes soft-wrapped, newline-split, or WhatsApp-broken URLs | `url-heal -h` |
 | `qr` | Utility | Renders ASCII QR code for any link/text (auto-heals clipboard) | `qr -h` |
 | `auth-code` | Utility | Extracts Google OAuth code from callback URLs or text | `auth-code -h` |
@@ -259,51 +259,62 @@ ter tmux disable
 ter toggle tmux
 ```
 
-### 🤖 Antigravity CLI Account Manager (`agy-account` / `ter account`)
-Manages and rotates multiple Antigravity CLI (`agy`) OAuth sessions and accounts without re-authenticating.
+### 🤖 Multi-CLI Account Manager (`swapacc` / `ter account`)
+Plugin-based account manager for **Antigravity CLI (`agy`)**, **Codex (`codex`)**, **Claude Code (`claude`)**, **OpenCode (`opencode`)**, and custom JSON plugins.
 
 ```bash
-# Display account status & list saved profiles
-agy-account
-agy-account list
+# Summary of active accounts across all CLI plugins
+swapacc
+swapacc l                         # every account with quota left, across all CLIs
+swapacc plugins                   # list built-in & custom plugins
 
-# Save current active session:
-# - Bare 'save' automatically uses the first 2 letters of the email prefix (e.g. 'ay', 'gk')
-agy-account save
-# - Or specify a custom alias
-agy-account save work
+# Per-CLI commands: swapacc <cli> <subcmd> (also short verbs: l, s, sw, n, d, sy)
+swapacc agy                       # list agy accounts with quota left (same as: swapacc agy l)
+swapacc agy s [alias]             # save current session (never overwrites other accounts)
+swapacc agy gk                    # quick-switch directly by alias (or: swapacc agy sw gk)
+swapacc agy n                     # rotate to next saved account (round-robin)
+swapacc agy d old-alias           # remove a saved account profile
 
-# Switch active session to a saved account by alias or email
-agy-account switch work
-agy-account switch user@gmail.com
+# Switch other CLIs the exact same way
+swapacc codex l
+swapacc codex s work
+swapacc claude n
+swapacc opencode l
 
-# Rotate to the next saved account profile (round-robin)
-agy-account next
+# Sync all active/saved plugin accounts & swapacc to remote host (default: TER_REMOTE)
+swapacc sy
+swapacc sy myserver
+swapacc agy sy phone -p 8022
 
-# Remove a saved account profile
-agy-account rm old-alias
+# Add a custom CLI plugin template (~/.config/ter/account-plugins/<name>.json)
+swapacc plugin init mycli
 
-# Sync saved accounts and tool to remote host (default: TER_REMOTE from ~/.config/ter/profile.conf)
-agy-account sync
-agy-account sync myserver
-agy-account sync phone -p 8022
-
-# Also accessible directly via 'agy' or 'ter':
-agy account list
-ter account next
+# Also accessible via 'ter account':
+ter account agy l
 ```
 
+**Quota in `list`.** Listing a CLI queries each saved account's remaining quota in parallel:
+
+| CLI | Shown | Notes |
+|---|---|---|
+| `agy` | `Gemini` and `Claude/GPT` pools, percent left and time to reset | Saved tokens are refreshed in memory only (Google does not rotate refresh tokens). The OAuth client is read from the installed `agy` binary and cached in `~/.cache/ter/swapacc-oauth-client.json`; override it with `AGY_OAUTH_CLIENT_ID` / `AGY_OAUTH_CLIENT_SECRET`. |
+| `claude` | `5h` and `7d` windows | Only while the stored access token is valid. Claude rotates refresh tokens, so stale snapshots show `stale token (switch to refresh)`. |
+| `codex` | `5h` and `7d` windows | Same rule as Claude. |
+| `opencode`, custom | nothing | No quota API. |
+
+When a lookup fails (offline, for example), the last good result from `~/.cache/ter/swapacc-quota.json` is shown with its age. Set `SWAPACC_NO_QUOTA=1` to skip the lookup.
+
 ### ⚡ Cross-Device Auth Bridge & URL Toolkit (`airlink`)
-Bridges CLI login sessions across physical devices (Termux, remote VM, other mobile phones). Captures any authentication, login, or service URL (Google, GitHub, Claude, Tailscale, Hugging Face, Jupyter, Ngrok, etc.), serves an ephemeral mobile auth gateway, heals soft-wrapped URLs, and auto-injects authorization codes.
+Generalized cross-device auth bridge (Termux, remote VM, other mobile phones). Captures any CLI login URL, serves a LAN/Tailscale gateway or public relay (`--relay` via `cloudflared`/SSH), replays `127.0.0.1` loopback callbacks, and auto-saves updated tokens via `swapacc`.
 
 ```bash
-# 1. Full-service cross-device auth (hosts mobile gateway, auto-injects code, saves token)
-airlink agy                 # Local run with mobile gateway (or direct QR on mobile data)
-airlink qr agy              # Headless QR auth for Phone B (no browser hijack, auto-launches agy)
-airlink --reauth agy        # Log in with new Google account (backs up existing session)
-airlink login agy           # Shortcut to log in with new Google account
-airlink --no-launch qr agy  # Authenticate via QR without automatically launching agy session
-airlink myserver agy        # Run on remote VM 'myserver'
+# 1. Cross-device auth (auto-hosts LAN gateway or --relay on mobile data)
+airlink agy                   # Run any CLI with cross-device URL bridge
+airlink codex                 # Works with 127.0.0.1 loopback callbacks too
+airlink --relay codex         # Public relay (cloudflared or SSH VM) when not on same Wi-Fi
+airlink login claude          # Fresh sign-in (safely backs up current session via swapacc)
+airlink catch '<portal_url>'  # On Phone B Termux: auto-catch 127.0.0.1 redirect & deliver back
+airlink myserver gh auth login # Run on remote VM 'myserver'
 airlink gh auth login       # GitHub device flow across phones
 
 # 2. Direct QR code mode (renders OAuth link QR directly in terminal, skips gateway)
