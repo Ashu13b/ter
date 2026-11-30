@@ -8,6 +8,7 @@ Custom CLI plugins: drop JSON definitions into ~/.config/ter/account-plugins/*.j
 
 import base64
 import concurrent.futures
+import contextlib
 import datetime
 import hashlib
 import json
@@ -18,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import termios
 import threading
 import time
 import urllib.error
@@ -46,7 +48,7 @@ BUILTIN_PLUGINS = {
         "expiry_path": "token.expiry",
         "expiry_unit": "iso",
         "process_patterns": ["agy.va39"],
-        "quota": {"kind": "agy", "client_binaries": ["$PREFIX/bin/agy.va39"]},
+        "quota": {"kind": "agy", "client_binaries": ["$PREFIX/bin/agy.va39"], "prefer_group": "Gemini"},
     },
     "codex": {
         "name": "codex",
@@ -657,7 +659,7 @@ def switch_to(spec: dict, target_name: str) -> bool:
     return True
 
 
-def rotate(spec: dict) -> bool:
+def rotate(spec: dict, group_arg=None) -> bool:
     cli = spec["name"]
     accounts = list_saved_accounts(spec)
     if not accounts:
@@ -687,20 +689,44 @@ def rotate(spec: dict) -> bool:
         print(f"ℹ️ [{cli}] No other saved account to rotate to.")
         return True
 
-    next_idx = pick_rotation_target(spec, accounts, order)
+    next_idx = pick_rotation_target(spec, accounts, order, rotation_group(spec, group_arg))
     if next_idx is None:
         return False
     next_name, _ = accounts[next_idx]
-    print(f"[{cli}] Rotating from #{current_idx + 1} to #{next_idx + 1} of {len(accounts)} accounts...")
+    origin = f"#{current_idx + 1}" if current_idx >= 0 else "unsaved account"
+    print(f"[{cli}] Rotating from {origin} to #{next_idx + 1} of {len(accounts)} accounts...")
     return switch_to(spec, next_name)
 
 
-def pick_rotation_target(spec: dict, accounts: list, order: list):
-    """First account in round-robin order whose 5h limit (and 7d) still has quota.
+def rotation_group(spec: dict, group_arg=None):
+    """Quota group rotation should land on first: 'swapacc agy n claude' > $SWAPACC_ROTATE_GROUP > plugin default.
 
-    Accounts the cache shows as empty until a future reset are skipped without a lookup; the rest are
-    checked live one by one, so rotation usually costs a single lookup. Accounts that cannot be checked
-    (stale token, offline) are used only when no checked account has quota.
+    'any' (or no default) means any group with quota will do. Names match by prefix, case-insensitively.
+    """
+    raw = (group_arg or os.environ.get("SWAPACC_ROTATE_GROUP") or (spec.get("quota") or {}).get("prefer_group") or "").strip()
+    if not raw or raw.lower() in ("any", "all"):
+        return None
+    known = list(AGY_QUOTA_GROUPS.values()) if (spec.get("quota") or {}).get("kind") == "agy" else []
+    return next((g for g in known if g.lower().startswith(raw.lower())), raw)
+
+
+ROTATE_MIN_LEFT = 1.0  # below 1% a limit is used up for rotation: a sliver is gone after a request or two
+
+
+def empty_until(windows: list, group=None):
+    """Earliest future reset among the used-up windows (of one group), or None."""
+    resets = [w["resets_at"] for w in windows if w["remaining"] < ROTATE_MIN_LEFT and w.get("resets_at")
+              and (group is None or split_window(w["name"])[0] == group)]
+    return min(resets) if resets and min(resets) > time.time() else None
+
+
+def pick_rotation_target(spec: dict, accounts: list, order: list, prefer=None):
+    """First account in round-robin order whose 5h limit (and 7d) still has quota, in the preferred group if set.
+
+    Accounts the cache shows as empty (in that group) until a future reset are skipped without a lookup;
+    the rest are checked live one by one, so rotation usually costs a single lookup. With a preferred group
+    (agy: Gemini), an account that only has quota in another group is used when no account has the
+    preferred one. Accounts that cannot be checked (stale token, offline) are used last.
     """
     cli = spec["name"]
     if os.environ.get("SWAPACC_NO_QUOTA") == "1" or not QUOTA_FETCHERS.get((spec.get("quota") or {}).get("kind")):
@@ -709,37 +735,46 @@ def pick_rotation_target(spec: dict, accounts: list, order: list):
     token_name = Path(spec["token_file"]).name
     cache = load_json_file(QUOTA_CACHE)
     now = time.time()
-    unchecked, soonest = [], None
+    want = f"{prefer} quota" if prefer else "quota"
+    unchecked, fallback, soonest = [], None, None
     for idx in order:
         name, info = accounts[idx]
         if not info or "error" in info:
             continue
         key = info["identity_key"]
         entry = cache.get(quota_cache_key(spec, key))
-        if isinstance(entry, dict) and entry.get("windows") and usable_left(entry["windows"]) <= 0:
-            resets = [w["resets_at"] for w in entry["windows"] if w["remaining"] <= 0 and w.get("resets_at")]
-            if resets and min(resets) > now:  # recheck live once the earliest cap has reset
-                soonest = min(soonest or min(resets), min(resets))
-                print(f"  ⏭  {name}: no 5h quota (resets in {format_duration(min(resets) - now)})")
+        if isinstance(entry, dict) and entry.get("windows") and usable_left(entry["windows"], prefer) < ROTATE_MIN_LEFT:
+            reset = empty_until(entry["windows"], prefer)
+            if reset:  # recheck live once the earliest cap has reset
+                soonest = min(soonest or reset, reset)
+                if fallback is None and usable_left(entry["windows"]) >= ROTATE_MIN_LEFT:
+                    fallback = idx
+                print(f"  ⏭  {name}: no {want} (resets in {format_duration(reset - now)})")
                 continue
         result = fetch_quotas(spec, [(key, accounts_dir / name / token_name)]).get(key) or {}
         if result.get("windows") and not result.get("cached"):
-            left = usable_left(result["windows"])
-            if left > 0:
-                print(f"  ✓  {name}: {left:.0f}% usable now")
+            left = usable_left(result["windows"], prefer)
+            if left >= ROTATE_MIN_LEFT:
+                print(f"  ✓  {name}: {left:.0f}% {want} usable now")
                 return idx
-            resets = [w["resets_at"] for w in result["windows"] if w["remaining"] <= 0 and w.get("resets_at")]
-            if resets:
-                soonest = min(soonest or min(resets), min(resets))
-            print(f"  ⏭  {name}: no 5h quota")
+            reset = empty_until(result["windows"], prefer)
+            if reset:
+                soonest = min(soonest or reset, reset)
+            if fallback is None and usable_left(result["windows"]) >= ROTATE_MIN_LEFT:
+                fallback = idx
+            print(f"  ⏭  {name}: no {want}")
             continue
         unchecked.append(idx)
         print(f"  ?  {name}: could not check quota ({result.get('error', 'unknown')})")
+    if fallback is not None:
+        back = f" ({prefer} back in {format_duration(soonest - now)})" if prefer and soonest else ""
+        print(f"⚠️ [{cli}] No other account has {want} left; using '{accounts[fallback][0]}' for other models{back}.")
+        return fallback
     if unchecked:
         print(f"⚠️ [{cli}] No account with confirmed quota; trying '{accounts[unchecked[0]][0]}' unchecked.")
         return unchecked[0]
     wait = f" Next reset in {format_duration(soonest - now)}." if soonest else ""
-    print(f"❌ [{cli}] Every other saved account is out of 5h quota.{wait}")
+    print(f"❌ [{cli}] Every other saved account is out of quota.{wait}")
     return None
 
 
@@ -913,8 +948,11 @@ def quota_agy_cli(data: dict):
         env = {**os.environ, "HOME": tmp}
         env.pop("AGY_AUTO_UPDATE", None)
         try:
+            # A new session has no controlling terminal: agy otherwise opens /dev/tty, probes it and
+            # flips it to raw mode, and parallel lookups can leave the user's shell raw.
             proc = subprocess.run([binary, "-p", "/usage", "--output-format", "json"], cwd=tmp, env=env,
-                                  capture_output=True, text=True, timeout=90, stdin=subprocess.DEVNULL)
+                                  capture_output=True, text=True, timeout=90, stdin=subprocess.DEVNULL,
+                                  start_new_session=True)
             resp = json.loads(proc.stdout.strip().splitlines()[-1])
         except (subprocess.TimeoutExpired, OSError, ValueError, IndexError):
             return None
@@ -1053,6 +1091,30 @@ def fetch_quotas(spec: dict, targets: list[tuple[str, Path]]) -> dict:
 _quota_cache_lock = threading.Lock()
 
 
+@contextlib.contextmanager
+def quota_progress(spec=None):
+    """A dim 'checking quota…' line while lookups run (agy takes ~15s per account)."""
+    show = sys.stdout.isatty() and os.environ.get("SWAPACC_NO_QUOTA") != "1" and (
+        spec is None or QUOTA_FETCHERS.get((spec.get("quota") or {}).get("kind")))
+    tty_state = None
+    if show:
+        print(f"{DIM}  checking quota…{RESET}", end="\r", flush=True)
+        try:  # put the terminal back even if a lookup tool changed its mode
+            tty_state = termios.tcgetattr(sys.stdout.fileno())
+        except (termios.error, OSError):
+            pass
+    try:
+        yield
+    finally:
+        if tty_state:
+            try:
+                termios.tcsetattr(sys.stdout.fileno(), termios.TCSADRAIN, tty_state)
+            except (termios.error, OSError):
+                pass
+        if show:
+            print("\033[2K", end="", flush=True)
+
+
 def format_duration(seconds: float) -> str:
     seconds = max(0, int(seconds))
     days, rem = divmod(seconds, 86400)
@@ -1107,31 +1169,41 @@ def quota_grid(result, indent: str) -> list[str]:
             if window not in {w for _, w in rows}:
                 rows.append((secs, window))
     rows.sort(reverse=True)
-    columns = []
+    bodies = {}  # (group, window) -> bar, percent and reset, without the label
     for group in groups:
-        label_width = max(len(f"{group} {w}".strip()) for _, w in rows)
-        column = []
         for _, window in rows:
-            label = f"{group} {window}".strip().ljust(label_width)
             win = cells.get((group, window))
             if not win:  # e.g. agy disables the 5h cap once the weekly one is used up
-                column.append(f"{label} {DIM}{'▱' * 5}  off{' ' * 7}{RESET}")
+                bodies[(group, window)] = f"{DIM}{'▱' * 5}  off{' ' * 7}{RESET}"
                 continue
             pct = win["remaining"]
             color = "\033[0;32m" if pct > 20 else "\033[0;33m" if pct > 0 else "\033[0;31m"
-            cell = f"{label} {color}{quota_bar(pct)}{RESET} {color}{pct:>3.0f}%{RESET}"
+            shown = "<1" if 0 < pct < 0.5 else f"{pct:.0f}"  # a sliver must not read as 0%
             reset = ""
             if pct < 100 and win.get("resets_at") and win["resets_at"] > now:
                 reset = f"↻{format_duration(win['resets_at'] - now)}"
-            column.append(f"{cell} {DIM}{reset:<6}{RESET}")  # fixed width keeps columns aligned across cards
-        columns.append(column)
+            # fixed width keeps columns aligned across cards
+            bodies[(group, window)] = f"{color}{quota_bar(pct)}{RESET} {color}{shown:>3}%{RESET} {DIM}{reset:<6}{RESET}"
+    columns = []
+    for group in groups:
+        label_width = max(len(f"{group} {w}".strip()) for _, w in rows)
+        columns.append([f"{f'{group} {window}'.strip().ljust(label_width)} {bodies[(group, window)]}"
+                        for _, window in rows])
     widths = [max(vis_len(c) for c in col) for col in columns]
     gap = "   "
     if len(indent) + sum(widths) + len(gap) * (len(widths) - 1) <= shutil.get_terminal_size((80, 24)).columns:
         lines = [indent + gap.join(col[i] + " " * (widths[j] - vis_len(col[i])) for j, col in enumerate(columns))
                  for i in range(len(rows))]
     else:
-        lines = [indent + cell for col in columns for cell in col]
+        # Narrow terminal: one group per block, its name only on the first row, so the bars still line up
+        group_width = max(len(g) for g in groups)
+        window_width = max(len(w) for _, w in rows)
+        lines = []
+        for group in groups:
+            for i, (_, window) in enumerate(rows):
+                name = (group if i == 0 else "").ljust(group_width)
+                head = f"{name}  " if group_width else ""
+                lines.append(f"{indent}{head}{window.ljust(window_width)} {bodies[(group, window)]}")
     return [re.sub(r"(?: |\033\[[0-9;]*m)+$", "", line) + RESET for line in lines]
 
 
@@ -1167,7 +1239,8 @@ def cmd_list(spec: dict):
                for name, info in accounts if info and "error" not in info]
     if active_id:
         targets.append((active_id, token_file))
-    quotas = fetch_quotas(spec, targets)
+    with quota_progress(spec):
+        quotas = fetch_quotas(spec, targets)
 
     print(f"\n=== {display} ({cli}) · {len(accounts)} saved ===")
     if not active:
@@ -1193,18 +1266,23 @@ def cmd_list(spec: dict):
     print()
 
 
-def usable_left(windows: list) -> float:
+def usable_left(windows: list, group=None) -> float:
     """Percent usable now: per group the tightest of its windows (a missing 5h counts as 0), best group wins.
 
-    So an account is usable only while some group has both its 5h and 7d limits left.
+    So an account is usable only while some group has both its 5h and 7d limits left. With group set,
+    only that group counts.
     """
     keys = {split_window(w["name"])[1] for w in windows}
     if keys - {""}:
         keys.add("5h")  # agy drops the 5h cap entirely when it is off: that means no 5h quota
     by_group = {}
     for w in windows:
-        group, window, _ = split_window(w["name"])
-        by_group.setdefault(group, {})[window] = w["remaining"]
+        name_group, window, _ = split_window(w["name"])
+        by_group.setdefault(name_group, {})[window] = w["remaining"]
+    if group is not None:
+        by_group = {g: found for g, found in by_group.items() if g == group}
+        if not by_group:
+            return 0.0
     return max(min(found.get(k, 0.0) for k in keys) for found in by_group.values())
 
 
@@ -1220,7 +1298,8 @@ def saved_readiness(spec: dict, saved: list, active_id):
         if not isinstance(entry, dict) or not entry.get("windows"):
             continue
         left = usable_left(entry["windows"])
-        oldest = min(oldest or entry["at"], entry["at"])
+        at = entry.get("at") or 0
+        oldest = min(oldest or at, at)
         if left <= 0:
             empty += 1
             continue
@@ -1241,13 +1320,8 @@ def cmd_summary(plugins: dict):
         _, token_file, _, _ = plugin_paths(plugins[name])
         return fetch_quotas(plugins[name], [(active["identity_key"], token_file)]).get(active["identity_key"])
 
-    spinner = sys.stdout.isatty() and os.environ.get("SWAPACC_NO_QUOTA") != "1"
-    if spinner:
-        print(f"{DIM}  checking quota…{RESET}", end="\r", flush=True)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(plugins) or 1) as pool:
+    with quota_progress(), concurrent.futures.ThreadPoolExecutor(max_workers=len(plugins) or 1) as pool:
         quotas = dict(zip(plugins, pool.map(active_quota, plugins)))
-    if spinner:
-        print("\033[2K", end="")
 
     print("\n=== swapacc — Active Accounts Across CLIs ===")
     for name in sorted(plugins):
@@ -1533,7 +1607,8 @@ def print_help(plugins: dict):
     print("  swapacc <cli> <alias|email>           Quick-switch directly to a saved account")
     print("  swapacc <cli> save|s [alias]          Save current session (never overwrites other accounts)")
     print("  swapacc <cli> switch|sw|u <alias>     Switch active session")
-    print("  swapacc <cli> next|n|r                Rotate to the next saved account with 5h quota left")
+    print("  swapacc <cli> next|n|r [group|any]    Rotate to the next saved account with 5h quota left")
+    print("                                        (agy prefers Gemini; 'n claude' or 'n any' to change)")
     print("  swapacc <cli> rm|d <alias>            Remove a saved account profile")
     print(f"  swapacc [<cli>] sync|sy [host] [-p N] Sync accounts & swapacc to remote host (default: {default_host or 'none set'})")
     print("  swapacc plugins                       List built-in and custom CLI plugins")
@@ -1567,10 +1642,10 @@ def run_cli_subcommand(plugins: dict, spec: dict, args: list[str]) -> int:
             return 1
         return 0 if switch_to(spec, rest[0]) else 1
     elif sub in ["next", "rotate", "n", "r"]:
-        if rest:
-            print(f"❌ Unexpected arguments for '{sub}': {' '.join(rest)}")
+        if len(rest) > 1:
+            print(f"❌ Unexpected arguments for '{sub}': {' '.join(rest)}. Usage: swapacc {cli} n [group|any]")
             return 1
-        return 0 if rotate(spec) else 1
+        return 0 if rotate(spec, rest[0] if rest else None) else 1
     elif sub in ["rm", "remove", "delete", "d"]:
         if len(rest) != 1:
             print(f"❌ Specify one account alias: swapacc {cli} rm <alias>")

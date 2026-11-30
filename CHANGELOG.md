@@ -30,6 +30,9 @@ All notable changes to TER are documented here.
   the first code. While the login is pending, a code or redirect URL can also
   be pasted straight into the terminal. `airlink login qr <cli>` combines both
   modes, and `airlink -h` lists every mode.
+- `swapacc agy n` looks for Gemini quota first and falls back to an account
+  with only Claude/GPT left. `swapacc agy n claude` or `n any` (or
+  `SWAPACC_ROTATE_GROUP`) changes the preference.
 
 ### Removed
 - `ter sync`, `user/opencode.sh` (use the installed `opencode` launcher),
@@ -43,6 +46,12 @@ All notable changes to TER are documented here.
   (it ignores `$BROWSER`, so `xdg-open` and friends are now shadowed), and the
   QR was printed mid-frame, where agy's own redraw covered it. The QR now waits
   until the CLI's output settles.
+- `swapacc <cli> l` could leave the terminal in raw mode (lines stair-stepped
+  across the screen, seen over SSH): the parallel agy quota lookups opened the
+  terminal directly. They now run detached from it, and swapacc restores the
+  terminal mode afterwards.
+- `swapacc` quota cards on narrow screens no longer misalign the stacked
+  Gemini and Claude/GPT bars.
 - `swapacc agy l` showed 100% for accounts whose weekly limit was mostly
   used. It now reads agy's own `/usage` and shows the weekly and 5-hour
   limits for Gemini and Claude/GPT.

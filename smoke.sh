@@ -1266,6 +1266,33 @@ SH
         fail "swapacc rotate skips accounts without 5h quota"
         kill "$stub_pid" 2>/dev/null; rm -rf "$test_home"; return
     fi
+    # agy rotation prefers Gemini: skip an account with only Claude/GPT left, unless asked otherwise.
+    local pref_dir="$test_home/pref"
+    mkdir -p "$pref_dir/accounts/b1" "$pref_dir/accounts/b2" "$pref_dir/accounts/b3"
+    local acct
+    for acct in b1 b2 b3; do
+        printf '{"id_token_email":"%s@example.com","token":{"refresh_token":"r"}}' "$acct" \
+            > "$pref_dir/accounts/$acct/antigravity-oauth-token"
+    done
+    cp "$pref_dir/accounts/b1/antigravity-oauth-token" "$pref_dir/antigravity-oauth-token"
+    cat > "$test_home/bin/agy-pref" <<'SH'
+#!/bin/sh
+gem=0; grep -q b3@ "$HOME/.gemini/antigravity-cli/antigravity-oauth-token" && gem=0.6
+echo '{"status":"SUCCESS","command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":'$gem',"reset_time":"2099-01-01T00:00:00Z"},{"window":"5h","remaining_fraction":'$gem',"reset_time":"2099-01-01T00:00:00Z"}]},{"name":"Claude and GPT models","buckets":[{"window":"weekly","remaining_fraction":0.5},{"window":"5h","remaining_fraction":1}]}]}}}'
+SH
+    chmod +x "$test_home/bin/agy-pref"
+    out=$(env "${env_args[@]}" AGY_DIR="$pref_dir" XDG_CACHE_HOME="$test_home/cache-pref" SWAPACC_AGY_CMD="$test_home/bin/agy-pref" \
+        python3 "$REPO/user/swapacc.py" agy n 2>&1 | sed "$strip")
+    if ! grep -q "b3@example.com" "$pref_dir/antigravity-oauth-token"; then
+        fail "swapacc agy rotate prefers Gemini ($out)"
+        kill "$stub_pid" 2>/dev/null; rm -rf "$test_home"; return
+    fi
+    out=$(env "${env_args[@]}" AGY_DIR="$pref_dir" XDG_CACHE_HOME="$test_home/cache-pref" SWAPACC_AGY_CMD="$test_home/bin/agy-pref" \
+        python3 "$REPO/user/swapacc.py" agy n claude 2>&1 | sed "$strip")
+    if ! grep -q "b1@example.com" "$pref_dir/antigravity-oauth-token"; then
+        fail "swapacc agy rotate with group override ($out)"
+        kill "$stub_pid" 2>/dev/null; rm -rf "$test_home"; return
+    fi
 
     kill "$stub_pid" 2>/dev/null; wait "$stub_pid" 2>/dev/null
     out=$(env "${env_args[@]}" python3 "$REPO/user/swapacc.py" agy list 2>&1 | sed "$strip")

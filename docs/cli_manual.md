@@ -273,6 +273,7 @@ swapacc agy                       # list agy accounts with quota left (same as: 
 swapacc agy s [alias]             # save current session (never overwrites other accounts)
 swapacc agy gk                    # quick-switch directly by alias (or: swapacc agy sw gk)
 swapacc agy n                     # rotate to the next saved account that still has 5h quota
+swapacc agy n claude              # same, but look for Claude/GPT quota first (or: n any)
 swapacc agy d old-alias           # remove a saved account profile
 
 # Switch other CLIs the exact same way
@@ -293,9 +294,9 @@ swapacc plugin init mycli
 ter account agy l
 ```
 
-**Account cards.** `swapacc`, `swapacc l`, and `swapacc <cli> l` show each account as a card: the nickname and email, then one bar per limit with the 7d row above the 5h row. agy puts Gemini on the left and Claude/GPT on the right (stacked on narrow screens); `off` means agy turned that 5h limit off because the weekly one is used up.
+**Account cards.** `swapacc`, `swapacc l`, and `swapacc <cli> l` show each account as a card: the nickname and email, then one bar per limit with the 7d row above the 5h row. agy puts Gemini on the left and Claude/GPT on the right; on narrow screens (under about 65 columns) the groups stack, each named once with its 7d and 5h bars aligned beneath; `off` means agy turned that 5h limit off because the weekly one is used up.
 
-**Quota-aware rotation.** `swapacc <cli> n` moves round-robin to the next account whose 5h limit (and 7d) still has quota. Accounts the cache shows as empty until a future reset are skipped without a lookup; the next one is checked live. Accounts that cannot be checked (stale token, offline) are used only when no checked account has quota, and the command fails when every other account is empty.
+**Quota-aware rotation.** `swapacc <cli> n` moves round-robin to the next account whose 5h limit (and 7d) still has quota. Accounts the cache shows as empty until a future reset are skipped without a lookup; the next one is checked live. Accounts that cannot be checked (stale token, offline) are used only when no checked account has quota, and the command fails when every other account is empty. For agy, rotation looks for **Gemini** quota first: an account with only Claude/GPT left is used when no other account has Gemini, and the command says when Gemini comes back. `swapacc agy n claude` prefers Claude/GPT instead, `swapacc agy n any` takes any group, and `SWAPACC_ROTATE_GROUP` changes the default. Below 1% left, a limit counts as used up.
 
 **Quota in `list`.** Listing a CLI queries each saved account's remaining quota in parallel:
 
