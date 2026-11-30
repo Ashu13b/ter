@@ -314,6 +314,8 @@ Generalized cross-device auth bridge (Termux, remote VM, other mobile phones). C
 ```bash
 # 1. Cross-device auth (auto-hosts LAN gateway or --relay on mobile data)
 airlink agy                   # Run any CLI with cross-device URL bridge
+                              # Portal page: sign-in link on top, paste box below. Paste the code
+                              # there or straight into this terminal; the portal closes after one code.
 airlink codex                 # Works with 127.0.0.1 loopback callbacks too
 airlink --relay codex         # Public relay (cloudflared or SSH VM) when not on same Wi-Fi
 airlink login claude          # Fresh sign-in (safely backs up current session via swapacc)
@@ -324,8 +326,9 @@ airlink gh auth login       # GitHub device flow across phones
 # 2. Direct QR code mode (renders OAuth link QR directly in terminal, skips gateway)
 airlink qr agy
 airlink --qr agy
+airlink login qr agy          # Mode words combine: new account + direct QR
 
-# 3. Open in local phone browser
+# 3. Open in local phone browser (otherwise the CLI is never allowed to open one)
 airlink --open agy
 
 # 4. Standalone modular tools

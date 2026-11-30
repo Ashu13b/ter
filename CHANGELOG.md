@@ -26,6 +26,10 @@ All notable changes to TER are documented here.
 - `airlink` now works with any CLI login: it replays `127.0.0.1` callbacks
   (`airlink catch` on the second phone), offers a public relay with `--relay`
   (`cloudflared` or an SSH VM), and saves new sessions through `swapacc`.
+- `airlink` portal is one-shot: it and the `cloudflared` tunnel shut down after
+  the first code. While the login is pending, a code or redirect URL can also
+  be pasted straight into the terminal. `airlink login qr <cli>` combines both
+  modes, and `airlink -h` lists every mode.
 
 ### Removed
 - `ter sync`, `user/opencode.sh` (use the installed `opencode` launcher),
@@ -35,6 +39,10 @@ All notable changes to TER are documented here.
 - `agy-account` and `ter agy` (use `swapacc agy` or `ter account agy`).
 
 ### Fixed
+- `airlink agy` showed no usable QR: agy opened the browser on the same phone
+  (it ignores `$BROWSER`, so `xdg-open` and friends are now shadowed), and the
+  QR was printed mid-frame, where agy's own redraw covered it. The QR now waits
+  until the CLI's output settles.
 - `swapacc agy l` showed 100% for accounts whose weekly limit was mostly
   used. It now reads agy's own `/usage` and shows the weekly and 5-hour
   limits for Gemini and Claude/GPT.

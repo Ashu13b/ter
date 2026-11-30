@@ -28,6 +28,7 @@ import socket
 import socketserver
 import subprocess
 import sys
+import tempfile
 import termios
 import threading
 import time
@@ -374,6 +375,20 @@ def normalize_auth_submission(raw_input: str, allow_callback_url: bool = True) -
     if code and re.match(r"^[A-Za-z0-9_\-./+=]{10,512}$", code):
         return "code", code
     return "", ""
+
+
+def strip_paste_markers(text: str) -> str:
+    """Drop bracketed-paste markers and surrounding whitespace from terminal input."""
+    return text.replace("\x1b[200~", "").replace("\x1b[201~", "").strip()
+
+
+def is_pasted_auth(text: str) -> bool:
+    """True when a single terminal read looks like a pasted code/redirect URL, not keystrokes."""
+    clean = strip_paste_markers(text)
+    if len(clean) < 10 or "\x1b" in clean:
+        return False
+    kind, _ = normalize_auth_submission(clean, allow_callback_url=True)
+    return bool(kind)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -997,6 +1012,11 @@ def run_catch_cli(argv: list[str]) -> int:
 # 8. Main Generalized Command Runner
 # ─────────────────────────────────────────────────────────────────────────────
 
+BROWSER_OPENERS = (
+    "xdg-open", "termux-open-url", "termux-open", "sensible-browser", "x-www-browser", "www-browser",
+)
+
+
 def _resolve_ssh_hosts() -> list[str]:
     hosts = []
     ssh_config = Path.home() / ".ssh" / "config"
@@ -1013,13 +1033,42 @@ def _resolve_ssh_hosts() -> list[str]:
     return hosts
 
 
+AIRLINK_HELP_EPILOG = """\
+Modes (put before the CLI name; they can be combined):
+  airlink <cli>                  Show a QR of a portal page; Phone B signs in and sends the code back
+  airlink qr <cli>               Show the sign-in URL itself as a QR (no portal; paste code here)
+  airlink login <cli>            Sign in with a new account (backs up the current session)
+  airlink login qr <cli>         New account + direct sign-in QR
+  airlink logout <cli>           Save the current session via swapacc, then sign out
+  airlink catch <portal_url>     Phone B companion: auto-catch 127.0.0.1 redirect
+
+Examples:
+  airlink agy                    Run agy with cross-device URL & code bridge
+  airlink qr agy                 Scan the Google sign-in QR straight from Phone B
+  airlink codex                  Run codex with gateway / 127.0.0.1 callback replay
+  airlink --relay codex          Expose gateway over cloudflared/VM relay (no LAN needed)
+  airlink myserver gh auth login Run on remote node 'myserver'
+
+Codes can be pasted in the portal or straight into this terminal; the portal
+shuts down after the first code. The CLI never opens a browser on this phone
+unless you pass --open.
+
+Standalone Tools:
+  url-heal                       Fix broken URLs in clipboard
+  qr                             Render QR code for clipboard/text
+  auth-code                      Extract OAuth code from clipboard URL"""
+
+
 def run_airlink(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         prog="airlink",
+        usage="airlink [login] [qr] [options] [host] <cli> [cli-args...]",
         description="AirLink: Universal cross-device auth bridge & terminal URL toolkit",
+        epilog=AIRLINK_HELP_EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("args", nargs="*", help="Optional remote node and/or command to execute (e.g. agy, codex, ubu codex, gh auth login)")
+    parser.add_argument("args", nargs="*", metavar="[host] <cli> [cli-args]",
+                        help="CLI to run (agy, codex, claude, gh auth login...), optionally prefixed by an SSH host")
     parser.add_argument("--qr", action="store_true", help="Render captured OAuth URL directly as QR (skip web gateway)")
     parser.add_argument("--open", action="store_true", help="Open captured URL in local phone browser")
     parser.add_argument("--clip", action="store_true", help="Silently copy captured URL to clipboard")
@@ -1040,24 +1089,15 @@ def run_airlink(argv: list[str]) -> int:
             print("\n\033[1;32m● Active CLI Sessions (via swapacc):\033[0m")
             for cli, label in active_items:
                 print(f"  {cli:<10} \033[1m{label}\033[0m")
-        print("\nExamples:")
-        print("  airlink agy                    Run agy with cross-device URL & code bridge")
-        print("  airlink codex                  Run codex with gateway / 127.0.0.1 callback replay")
-        print("  airlink login claude           Sign in with a new account (backs up current session)")
-        print("  airlink --relay codex          Expose gateway over cloudflared/VM relay (no LAN needed)")
-        print("  airlink catch <gateway_url>    Phone B companion: auto-catch 127.0.0.1 redirect")
-        print("  airlink myserver gh auth login Run on remote node 'myserver'")
-        print("\nStandalone Tools:")
-        print("  url-heal                       Fix broken URLs in clipboard")
-        print("  qr                             Render QR code for clipboard/text")
-        print("  auth-code                      Extract OAuth code from clipboard URL")
+        print("\n" + AIRLINK_HELP_EPILOG)
         return 0
 
-    if raw_args[0] in ("login", "reauth"):
-        opts.reauth = True
-        raw_args = raw_args[1:]
-    elif raw_args[0] == "qr":
-        opts.qr = True
+    # Leading mode words combine in any order: airlink login qr agy
+    while raw_args and raw_args[0] in ("login", "reauth", "qr"):
+        if raw_args[0] == "qr":
+            opts.qr = True
+        else:
+            opts.reauth = True
         raw_args = raw_args[1:]
 
     if not raw_args:
@@ -1121,9 +1161,16 @@ def run_airlink(argv: list[str]) -> int:
 
     env = os.environ.copy()
     if not opts.open and not is_remote:
-        # Prevent local browser hijack when bridging login to Phone B
-        if opts.qr or opts.relay or opts.reauth or opts.clip:
-            env.setdefault("BROWSER", "true")
+        # Prevent local browser hijack when bridging login to Phone B. Some CLIs
+        # (agy) ignore $BROWSER and call xdg-open directly, so shadow the openers.
+        env.setdefault("BROWSER", "true")
+        shim_dir = tempfile.mkdtemp(prefix="airlink-noopen-")
+        atexit.register(shutil.rmtree, shim_dir, True)
+        for opener in BROWSER_OPENERS:
+            shim = Path(shim_dir) / opener
+            shim.write_text("#!/bin/sh\nexit 0\n")
+            shim.chmod(0o755)
+        env["PATH"] = shim_dir + os.pathsep + env.get("PATH", "")
 
     is_interactive = sys.stdin.isatty() and sys.stdout.isatty()
     master_fd, slave_fd = pty.openpty()
@@ -1176,6 +1223,7 @@ def run_airlink(argv: list[str]) -> int:
     gateway_server = None
     relay_tunnel = None
     loopback_info = {}
+    url_captured_at = 0.0
 
     def deliver_payload(payload: str):
         if not payload or code_injected.is_set():
@@ -1202,10 +1250,11 @@ def run_airlink(argv: list[str]) -> int:
             pass
 
     def on_url_found(url: str):
-        nonlocal gateway_server, relay_tunnel, loopback_info
+        nonlocal gateway_server, relay_tunnel, loopback_info, url_captured_at
         if url_captured.is_set():
             return
         url_captured.set()
+        url_captured_at = time.time()
         clean = heal_url(url)
         set_clipboard(clean)
         loopback_info = extract_loopback_redirect(clean) or {}
@@ -1252,7 +1301,7 @@ def run_airlink(argv: list[str]) -> int:
                         sys.stdout.write("  \033[1;33m• Browser-only Phone B: sign in ➔ copy failed 127.0.0.1 URL ➔ paste in Portal\r\n\r\n")
                     else:
                         sys.stdout.write("  \033[1;33m1. Scan with Phone B ➔ Open Sign-In ➔ Copy Code\r\n")
-                        sys.stdout.write("  \033[1;33m2. Paste code/URL in the Portal page to deliver back\r\n\r\n")
+                        sys.stdout.write("  \033[1;33m2. Paste code/URL in the Portal page (or right here) to deliver back\r\n\r\n")
                     sys.stdout.flush()
                     return
 
@@ -1266,10 +1315,48 @@ def run_airlink(argv: list[str]) -> int:
             sys.stdout.write("\r\n\033[1;33m👉 When Phone B displays the code, paste it below:\033[0m\r\n")
         sys.stdout.flush()
 
+    # Full-screen CLIs (agy) draw the login page in several chunks. Showing the
+    # QR mid-stream splits escape sequences and the rest of the frame paints
+    # over it, so hold it until the child has gone quiet.
+    QR_SETTLE_SECS = 0.3
+    QR_MAX_WAIT_SECS = 3.0
+    # Pasted codes are intercepted only while the login is pending, so later
+    # pastes into the CLI itself (paths, tokens) are passed through untouched.
+    LOGIN_WINDOW_SECS = 600
+
+    def login_pending() -> bool:
+        if not url_captured.is_set() or time.time() - url_captured_at > LOGIN_WINDOW_SECS:
+            return False
+        if token_path and token_path.is_file() and token_path.stat().st_mtime > token_mtime_before:
+            return False
+        return True
+
+    pending_url = None
+    pending_since = 0.0
+    last_output = 0.0
+
     try:
         stdin_active = True
         login_method_selected = False
         while True:
+            if code_injected.is_set():
+                # One-shot: the portal stops accepting anything once a code is in
+                if gateway_server or relay_tunnel:
+                    if gateway_server:
+                        gateway_server.stop()
+                        gateway_server = None
+                    if relay_tunnel:
+                        relay_tunnel.stop()
+                        relay_tunnel = None
+                    sys.stdout.write("\r\n\033[0;32mℹ️ Portal closed. If sign-in fails, paste a new code here.\033[0m\r\n")
+                    sys.stdout.flush()
+                code_injected.clear()  # terminal paste stays available for a retry
+
+            now = time.time()
+            if pending_url and (now - last_output >= QR_SETTLE_SECS or now - pending_since >= QR_MAX_WAIT_SECS):
+                url, pending_url = pending_url, None
+                on_url_found(url)
+
             rlist = [master_fd]
             if stdin_active:
                 rlist.append(sys.stdin.fileno())
@@ -1284,6 +1371,7 @@ def run_airlink(argv: list[str]) -> int:
                     break
                 sys.stdout.buffer.write(data)
                 sys.stdout.buffer.flush()
+                last_output = time.time()
 
                 text = data.decode("utf-8", errors="ignore")
                 with lock:
@@ -1298,20 +1386,24 @@ def run_airlink(argv: list[str]) -> int:
                     except OSError:
                         pass
 
-                if not url_captured.is_set():
+                if not url_captured.is_set() and not pending_url:
                     cand = extract_url_from_stream("".join(buf))
                     if cand:
-                        on_url_found(cand)
+                        pending_url = cand
+                        pending_since = last_output
 
             if stdin_active and sys.stdin.fileno() in r:
                 try:
-                    inp = os.read(sys.stdin.fileno(), 1024)
+                    inp = os.read(sys.stdin.fileno(), 4096)
                     if not inp:
                         stdin_active = False
                     else:
                         text_in = inp.decode("utf-8", errors="ignore")
                         if loopback_info.get("port") and extract_loopback_callback_url(text_in):
                             deliver_payload(text_in)
+                        elif not code_injected.is_set() and login_pending() and is_pasted_auth(text_in):
+                            # Code or redirect URL pasted here instead of in the portal
+                            deliver_payload(strip_paste_markers(text_in))
                         else:
                             os.write(master_fd, inp)
                 except OSError:
@@ -1338,6 +1430,8 @@ def run_airlink(argv: list[str]) -> int:
                             break
                     else:
                         break
+                if pending_url:
+                    on_url_found(pending_url)
                 break
     finally:
         if old_tty is not None:
