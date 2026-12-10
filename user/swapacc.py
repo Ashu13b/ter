@@ -104,6 +104,20 @@ BUILTIN_PLUGINS = {
         "provider_keys_fallback": True,
         "process_patterns": ["opencode"],
     },
+    "clasp": {
+        "name": "clasp",
+        "display_name": "Google Clasp",
+        "base_dir": "~",
+        "token_file": ".clasprc.json",
+        "accounts_dir": ".config/ter/clasp-accounts",
+        "email_paths": [],
+        "jwt_paths": ["tokens.default.id_token"],
+        "method_path": "tokens.default.type",
+        "refresh_path": "tokens.default.refresh_token",
+        "expiry_path": "tokens.default.expiry_date",
+        "expiry_unit": "epoch_ms",
+        "process_patterns": ["clasp"],
+    },
 }
 
 

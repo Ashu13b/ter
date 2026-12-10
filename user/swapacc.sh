@@ -8,7 +8,7 @@ swapacc() {
 _ter_swapacc_plugins() {
     [ -n "${ZSH_VERSION:-}" ] && setopt local_options null_glob 2>/dev/null || true
     local pdir="${SWAPACC_PLUGINS_DIR:-$HOME/.config/ter/account-plugins}"
-    local list="agy codex claude opencode" f
+    local list="agy codex claude opencode clasp" f
     if [ -d "$pdir" ]; then
         for f in "$pdir"/*.json; do
             [ -f "$f" ] || continue
@@ -26,6 +26,7 @@ _ter_swapacc_accounts_dir() {
         codex) printf '%s\n' "${CODEX_HOME:-$HOME/.codex}/accounts" ;;
         claude) printf '%s\n' "${CLAUDE_DIR:-$HOME/.claude}/accounts" ;;
         opencode) printf '%s\n' "${OPENCODE_DATA_DIR:-$HOME/.local/share/opencode}/accounts" ;;
+        clasp) printf '%s\n' "$HOME/.config/ter/clasp-accounts" ;;
         *)
             local pfile="${SWAPACC_PLUGINS_DIR:-$HOME/.config/ter/account-plugins}/${cli}.json"
             if [ -f "$pfile" ] && command -v python3 >/dev/null 2>&1; then
