@@ -289,8 +289,14 @@ _ter_resolve_pkg_list() {
 
 # Install required packages (idempotent — pkg/apt is a no-op if already present).
 if [ -f "$REPO_DIR/packages.txt" ] && [ "${TER_SKIP_PKG:-0}" != "1" ]; then
-    # Strip comments and blank lines without allowing package names to glob.
-    mapfile -t RAW_PKGS < <(sed -E 's/[[:space:]]*#.*$//' "$REPO_DIR/packages.txt" | awk 'NF { print $1 }')
+    if [ "$TER_MODULES" = "core" ]; then
+        RAW_PKGS=(zsh bash git ca-certificates curl jq nano procps findutils coreutils sed grep gawk diffutils file ncurses-utils less which)
+        [ "${TER_WITH_TMUX:-0}" = "1" ] && RAW_PKGS+=(tmux)
+        _ter_is_termux && RAW_PKGS+=(termux-tools termux-api)
+    else
+        # Strip comments and blank lines without allowing package names to glob.
+        mapfile -t RAW_PKGS < <(sed -E 's/[[:space:]]*#.*$//' "$REPO_DIR/packages.txt" | awk 'NF { print $1 }')
+    fi
     mapfile -t PKGS < <(_ter_resolve_pkg_list "${RAW_PKGS[@]}")
     if [ "${#PKGS[@]}" -gt 0 ]; then
         if _ter_is_termux && command -v pkg >/dev/null 2>&1; then
@@ -327,7 +333,7 @@ if [ -f "$REPO_DIR/packages.txt" ] && [ "${TER_SKIP_PKG:-0}" != "1" ]; then
 fi
 
 # airlink's qr command needs this Python module, which has no Termux package.
-if [ "${TER_SKIP_PKG:-0}" != "1" ] && command -v python3 >/dev/null 2>&1 \
+if [ "$TER_MODULES" != "core" ] && [ "${TER_SKIP_PKG:-0}" != "1" ] && command -v python3 >/dev/null 2>&1 \
     && ! python3 -c 'import qrcode' >/dev/null 2>&1; then
     python3 -m pip install --quiet qrcode >/dev/null 2>&1 \
         && success "Python qrcode module installed." \
@@ -611,7 +617,8 @@ for dir in core network user docs; do
             cd "$stage"
             for item in *; do
                 case "$item" in
-                    02-tmux.sh|aliases.sh|tab_title.sh|ter_cmd.sh|welcome.sh|z-run.sh) ;;
+                    aliases.sh|tab_title.sh|ter_cmd.sh|welcome.sh|z-run.sh) ;;
+                    02-tmux.sh) [ "${TER_WITH_TMUX:-0}" = "1" ] || rm -rf "$item" ;;
                     *) rm -rf "$item" ;;
                 esac
             done
@@ -742,7 +749,7 @@ if [ -f "$TARGET/user/airlink.py" ]; then
     success "airlink (and url-heal, qr, auth-code) deployed to ~/.local/bin/"
 fi
 
-if [ -f "$REPO_DIR/extras/opencode-runner.sh" ]; then
+if { [ "$TER_MODULES" != "core" ] || _ter_has_bundle ai; } && [ -f "$REPO_DIR/extras/opencode-runner.sh" ]; then
     mkdir -p "$HOME/.local/bin"
     cp "$REPO_DIR/extras/opencode-runner.sh" "$HOME/.local/bin/opencode"
     chmod +x "$HOME/.local/bin/opencode"
@@ -837,7 +844,7 @@ fi
 # ── End TER Zsh Setup ──
 '
 
-if [ -f "$REPO_DIR/tmux.conf.template" ] && [ -f "$REPO_DIR/core/tmux_setup.sh" ]; then
+if { [ "$TER_MODULES" != "core" ] || [ "${TER_WITH_TMUX:-0}" = "1" ]; } && [ -f "$REPO_DIR/tmux.conf.template" ] && [ -f "$REPO_DIR/core/tmux_setup.sh" ]; then
     # Tmux ships in core with autostart off; --tmux turns autostart on.
     # 'ter theme' edits the runtime copy and the repo stays clean
     # (no theme churn in git status).
