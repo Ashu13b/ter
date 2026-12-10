@@ -248,7 +248,7 @@ info "Bundles: core${SELECTED_BUNDLES:+ $SELECTED_BUNDLES}"
 
 _ter_map_pkg_for_apt() {
     case "$1" in
-        termux-*|*-repo|glibc-runner|proot-distro|resolv-conf|ndk-sysroot|libc++|command-not-found|dx|tailscale-termux|tinyproxy|which)
+        termux-*|*-repo|glibc-runner|proot-distro|resolv-conf|ndk-sysroot|libc++|command-not-found|dx|tailscale-termux|tinyproxy|which|aapt|aapt2|clinfo|opencl-vendor-driver)
             return 1 ;;
         python) echo "python3" ;;
         python-pip) echo "python3-pip" ;;

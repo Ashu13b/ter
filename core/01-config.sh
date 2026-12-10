@@ -1,5 +1,11 @@
 export TER_VERSION="1.5"
 
+# Ensure user-local CLI shims (swapacc, airlink, opencode) are on PATH.
+case ":${PATH:-}:" in
+    *":$HOME/.local/bin:"*) ;;
+    *) export PATH="$HOME/.local/bin:${PATH:-/usr/bin:/bin}" ;;
+esac
+
 # Shell Identity
 [ -n "${ZSH_VERSION:-}" ] && export CURRENT_SHELL="zsh"
 [ -n "${BASH_VERSION:-}" ] && export CURRENT_SHELL="bash"

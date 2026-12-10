@@ -1,4 +1,8 @@
 # ── TER HUD Prompt (Dynamic Theme S2 Trench) ──
+# Preserve Native Terminal's OSC 133/7 prompt unless explicitly opted in.
+if type _ter_is_nt >/dev/null 2>&1 && _ter_is_nt && [ "${TER_NT_THEME:-0}" != "1" ]; then
+    return 0
+fi
 
 # Load dynamic colors if they exist, fallback to Nord blue (4) and Green (2)
 [ -f ~/.shell.d/core/theme_colors.sh ] && source ~/.shell.d/core/theme_colors.sh
