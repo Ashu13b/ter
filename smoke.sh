@@ -1312,6 +1312,73 @@ SH
         rm -rf "$test_home"; return
     fi
 
+    # Exhausted accounts with a future reset are served from cache unless -f/--force is passed.
+    cat > "$test_home/bin/agy-exhaust" <<'SH'
+#!/bin/sh
+echo "called" >> "$SWAPACC_TEST_LOG"
+echo '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":0,"reset_time":"2099-01-01T00:00:00Z"}]},{"name":"Claude and GPT models","buckets":[{"window":"weekly","remaining_fraction":0,"reset_time":"2099-01-01T00:00:00Z"}]}]}}}'
+SH
+    chmod +x "$test_home/bin/agy-exhaust"
+    : > "$test_home/exhaust.log"
+    env "${env_args[@]}" XDG_CACHE_HOME="$test_home/cache-ex" SWAPACC_AGY_CMD="$test_home/bin/agy-exhaust" SWAPACC_TEST_LOG="$test_home/exhaust.log" \
+        python3 "$REPO/user/swapacc.py" agy list >/dev/null 2>&1
+    local before
+    before=$(wc -l < "$test_home/exhaust.log" | tr -d ' ')
+    out=$(env "${env_args[@]}" XDG_CACHE_HOME="$test_home/cache-ex" SWAPACC_AGY_CMD="$test_home/bin/agy-exhaust" SWAPACC_TEST_LOG="$test_home/exhaust.log" \
+        python3 "$REPO/user/swapacc.py" agy list 2>&1 | sed "$strip")
+    if [ "$before" = "0" ] || [ "$(wc -l < "$test_home/exhaust.log" | tr -d ' ')" != "$before" ] || ! echo "$out" | grep -q "(cached"; then
+        fail "swapacc skipped live check for cached exhausted account ($out)"
+        rm -rf "$test_home"; return
+    fi
+    out=$(env "${env_args[@]}" XDG_CACHE_HOME="$test_home/cache-ex" SWAPACC_AGY_CMD="$test_home/bin/agy-exhaust" SWAPACC_TEST_LOG="$test_home/exhaust.log" \
+        python3 "$REPO/user/swapacc.py" agy list -f 2>&1 | sed "$strip")
+    if [ "$(wc -l < "$test_home/exhaust.log" | tr -d ' ')" != "$((before * 2))" ] || echo "$out" | grep -q "(cached"; then
+        fail "swapacc -f forces live check for exhausted account ($out)"
+        rm -rf "$test_home"; return
+    fi
+
+    # swapacc --statusline, cache clear, doctor, and best rotation
+    out=$(env "${env_args[@]}" XDG_CACHE_HOME="$test_home/cache-ex" python3 "$REPO/user/swapacc.py" --statusline agy 2>/dev/null)
+    if ! echo "$out" | grep -q "agy:a2 0%"; then
+        fail "swapacc --statusline ($out)"
+        rm -rf "$test_home"; return
+    fi
+    if ! env "${env_args[@]}" XDG_CACHE_HOME="$test_home/cache-ex" python3 "$REPO/user/swapacc.py" cache clear agy >/dev/null 2>&1 \
+        || [ -f "$test_home/cache-ex/ter/swapacc-quota.json" ]; then
+        fail "swapacc cache clear agy"
+        rm -rf "$test_home"; return
+    fi
+    local best_dir="$test_home/best"
+    mkdir -p "$best_dir/accounts/b1" "$best_dir/accounts/b2" "$best_dir/accounts/b3"
+    for acct in b1 b2 b3; do
+        printf '{"id_token_email":"%s@example.com","token":{"refresh_token":"r"}}' "$acct" \
+            > "$best_dir/accounts/$acct/antigravity-oauth-token"
+    done
+    cp "$best_dir/accounts/b1/antigravity-oauth-token" "$best_dir/antigravity-oauth-token"
+    cat > "$test_home/bin/agy-best" <<'SH'
+#!/bin/sh
+f=0.3; grep -q b3@ "$HOME/.gemini/antigravity-cli/antigravity-oauth-token" && f=0.9
+echo '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":'$f',"reset_time":"2099-01-01T00:00:00Z"},{"window":"5h","remaining_fraction":'$f',"reset_time":"2099-01-01T00:00:00Z"}]}]}}}'
+SH
+    chmod +x "$test_home/bin/agy-best"
+    out=$(env "${env_args[@]}" AGY_DIR="$best_dir" XDG_CACHE_HOME="$test_home/cache-best" SWAPACC_AGY_CMD="$test_home/bin/agy-best" \
+        python3 "$REPO/user/swapacc.py" agy best 2>&1 | sed "$strip")
+    if ! grep -q "b3@example.com" "$best_dir/antigravity-oauth-token"; then
+        fail "swapacc agy best ($out)"
+        rm -rf "$test_home"; return
+    fi
+    if ! env "${env_args[@]}" AGY_DIR="$best_dir" HOME="$test_home/doc-empty" python3 "$REPO/user/swapacc.py" doctor >/dev/null 2>&1; then
+        fail "swapacc doctor healthy check"
+        rm -rf "$test_home"; return
+    fi
+    cp "$best_dir/accounts/b1/antigravity-oauth-token" "$best_dir/accounts/b1-dup-copy" 2>/dev/null || true
+    mkdir -p "$best_dir/accounts/b1dup"
+    cp "$best_dir/accounts/b1/antigravity-oauth-token" "$best_dir/accounts/b1dup/antigravity-oauth-token"
+    if env "${env_args[@]}" AGY_DIR="$best_dir" HOME="$test_home/doc-empty" python3 "$REPO/user/swapacc.py" doctor >/dev/null 2>&1; then
+        fail "swapacc doctor should flag duplicate identity"
+        rm -rf "$test_home"; return
+    fi
+
     echo "  [ ok ] swapacc quota lookup & cache"
     rm -rf "$test_home"
 }
@@ -1442,6 +1509,18 @@ print('OK')
 " 2>/dev/null)
     if [ "$cb_test" != "OK" ]; then
         fail "airlink loopback callback replay check ($cb_test)"
+        return
+    fi
+
+    local relay_test
+    relay_test=$(PYTHONPATH="$REPO/user" python3 -c "
+import airlink
+assert airlink.run_airlink(['login', '--relay', 'true']) == 0
+assert airlink.run_airlink(['--relay', 'true']) == 0
+print('OK')
+" 2>/dev/null | tail -n 1)
+    if [ "$relay_test" != "OK" ]; then
+        fail "airlink --relay argument parsing check ($relay_test)"
         return
     fi
 

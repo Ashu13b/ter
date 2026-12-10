@@ -659,7 +659,7 @@ def switch_to(spec: dict, target_name: str) -> bool:
     return True
 
 
-def rotate(spec: dict, group_arg=None) -> bool:
+def rotate(spec: dict, group_arg=None, force: bool = False, mode: str = "next") -> bool:
     cli = spec["name"]
     accounts = list_saved_accounts(spec)
     if not accounts:
@@ -689,12 +689,17 @@ def rotate(spec: dict, group_arg=None) -> bool:
         print(f"ℹ️ [{cli}] No other saved account to rotate to.")
         return True
 
-    next_idx = pick_rotation_target(spec, accounts, order, rotation_group(spec, group_arg))
+    prefer = rotation_group(spec, group_arg)
+    if mode == "best":
+        next_idx = pick_best_target(spec, accounts, order, prefer, force=force)
+    else:
+        next_idx = pick_rotation_target(spec, accounts, order, prefer, force=force)
     if next_idx is None:
         return False
     next_name, _ = accounts[next_idx]
     origin = f"#{current_idx + 1}" if current_idx >= 0 else "unsaved account"
-    print(f"[{cli}] Rotating from {origin} to #{next_idx + 1} of {len(accounts)} accounts...")
+    verb = "Best" if mode == "best" else "Rotating"
+    print(f"[{cli}] {verb} from {origin} to #{next_idx + 1} of {len(accounts)} accounts...")
     return switch_to(spec, next_name)
 
 
@@ -720,7 +725,7 @@ def empty_until(windows: list, group=None):
     return min(resets) if resets and min(resets) > time.time() else None
 
 
-def pick_rotation_target(spec: dict, accounts: list, order: list, prefer=None):
+def pick_rotation_target(spec: dict, accounts: list, order: list, prefer=None, force: bool = False):
     """First account in round-robin order whose 5h limit (and 7d) still has quota, in the preferred group if set.
 
     Accounts the cache shows as empty (in that group) until a future reset are skipped without a lookup;
@@ -743,7 +748,7 @@ def pick_rotation_target(spec: dict, accounts: list, order: list, prefer=None):
             continue
         key = info["identity_key"]
         entry = cache.get(quota_cache_key(spec, key))
-        if isinstance(entry, dict) and entry.get("windows") and usable_left(entry["windows"], prefer) < ROTATE_MIN_LEFT:
+        if not force and isinstance(entry, dict) and entry.get("windows") and usable_left(entry["windows"], prefer) < ROTATE_MIN_LEFT:
             reset = empty_until(entry["windows"], prefer)
             if reset:  # recheck live once the earliest cap has reset
                 soonest = min(soonest or reset, reset)
@@ -751,7 +756,7 @@ def pick_rotation_target(spec: dict, accounts: list, order: list, prefer=None):
                     fallback = idx
                 print(f"  ⏭  {name}: no {want} (resets in {format_duration(reset - now)})")
                 continue
-        result = fetch_quotas(spec, [(key, accounts_dir / name / token_name)]).get(key) or {}
+        result = fetch_quotas(spec, [(key, accounts_dir / name / token_name)], force=True).get(key) or {}
         if result.get("windows") and not result.get("cached"):
             left = usable_left(result["windows"], prefer)
             if left >= ROTATE_MIN_LEFT:
@@ -770,6 +775,59 @@ def pick_rotation_target(spec: dict, accounts: list, order: list, prefer=None):
         back = f" ({prefer} back in {format_duration(soonest - now)})" if prefer and soonest else ""
         print(f"⚠️ [{cli}] No other account has {want} left; using '{accounts[fallback][0]}' for other models{back}.")
         return fallback
+    if unchecked:
+        print(f"⚠️ [{cli}] No account with confirmed quota; trying '{accounts[unchecked[0]][0]}' unchecked.")
+        return unchecked[0]
+    wait = f" Next reset in {format_duration(soonest - now)}." if soonest else ""
+    print(f"❌ [{cli}] Every other saved account is out of quota.{wait}")
+    return None
+
+
+def pick_best_target(spec: dict, accounts: list, order: list, prefer=None, force: bool = False):
+    """Pick the other saved account with the most usable quota (tie-breaking on soonest reset)."""
+    cli = spec["name"]
+    if os.environ.get("SWAPACC_NO_QUOTA") == "1" or not QUOTA_FETCHERS.get((spec.get("quota") or {}).get("kind")):
+        return order[0]
+    _, _, accounts_dir, _ = plugin_paths(spec)
+    token_name = Path(spec["token_file"]).name
+    targets = [(accounts[i][1]["identity_key"], accounts_dir / accounts[i][0] / token_name)
+               for i in order if accounts[i][1] and "error" not in accounts[i][1]]
+    with quota_progress(spec):
+        quotas = fetch_quotas(spec, targets, force=force)
+    now = time.time()
+    want = f"{prefer} quota" if prefer else "quota"
+    preferred, fallbacks, unchecked, soonest = [], [], [], None
+    for idx in order:
+        name, info = accounts[idx]
+        if not info or "error" in info:
+            continue
+        result = quotas.get(info["identity_key"]) or {}
+        windows = result.get("windows")
+        if not windows:
+            unchecked.append(idx)
+            continue
+        left = usable_left(windows, prefer)
+        if left >= ROTATE_MIN_LEFT:
+            resets = [w["resets_at"] for w in windows if w.get("resets_at") and w["resets_at"] > now
+                      and (prefer is None or split_window(w["name"])[0] == prefer)]
+            earliest = min(resets) if resets else float("inf")
+            preferred.append((left, -earliest, idx))
+            continue
+        reset = empty_until(windows, prefer)
+        if reset:
+            soonest = min(soonest or reset, reset)
+        any_left = usable_left(windows)
+        if prefer and any_left >= ROTATE_MIN_LEFT:
+            fallbacks.append((any_left, idx))
+    if preferred:
+        best_left, _, best_idx = max(preferred, key=lambda x: (x[0], x[1]))
+        print(f"  ✓  {accounts[best_idx][0]}: {best_left:.0f}% {want} usable now")
+        return best_idx
+    if fallbacks:
+        _, best_idx = max(fallbacks, key=lambda x: x[0])
+        back = f" ({prefer} back in {format_duration(soonest - now)})" if prefer and soonest else ""
+        print(f"⚠️ [{cli}] No other account has {want} left; using '{accounts[best_idx][0]}' for other models{back}.")
+        return best_idx
     if unchecked:
         print(f"⚠️ [{cli}] No account with confirmed quota; trying '{accounts[unchecked[0]][0]}' unchecked.")
         return unchecked[0]
@@ -1069,22 +1127,44 @@ def fetch_quota(spec: dict, token_path: Path, identity_key: str):
     return {"error": err}
 
 
-def fetch_quotas(spec: dict, targets: list[tuple[str, Path]]) -> dict:
-    """Fetch quota for (identity_key, token_path) pairs in parallel and refresh the cache."""
+def cached_exhausted(entry):
+    """Return the cached quota entry if all groups are exhausted until a known future reset, else None."""
+    if not isinstance(entry, dict) or not entry.get("windows"):
+        return None
+    if usable_left(entry["windows"]) < ROTATE_MIN_LEFT and empty_until(entry["windows"]):
+        return {**entry, "cached": True}
+    return None
+
+
+def fetch_quotas(spec: dict, targets: list[tuple[str, Path]], force: bool = False) -> dict:
+    """Fetch quota for (identity_key, token_path) pairs in parallel and refresh the cache.
+
+    Accounts whose cached quota is already exhausted until a future reset are served from cache
+    without a live lookup unless force=True.
+    """
     if os.environ.get("SWAPACC_NO_QUOTA") == "1" or not QUOTA_FETCHERS.get((spec.get("quota") or {}).get("kind")):
         return {}
     unique = dict(targets)
-    workers = 3 if spec["quota"]["kind"] == "agy" else 8
-    with concurrent.futures.ThreadPoolExecutor(max_workers=min(workers, len(unique) or 1)) as pool:
-        futures = {key: pool.submit(fetch_quota, spec, path, key) for key, path in unique.items()}
-        results = {key: fut.result() for key, fut in futures.items()}
-    fresh = {quota_cache_key(spec, k): {"windows": v["windows"], "at": v["at"]} for k, v in results.items()
-             if v and v.get("windows") and not v.get("cached")}
-    if fresh:
-        with _quota_cache_lock:  # the summary fetches several CLIs at once
-            cache = load_json_file(QUOTA_CACHE)
-            cache.update(fresh)
-            save_json_file(QUOTA_CACHE, cache)
+    results = {}
+    if not force:
+        cache = load_json_file(QUOTA_CACHE)
+        for key in list(unique):
+            hit = cached_exhausted(cache.get(quota_cache_key(spec, key)))
+            if hit:
+                results[key] = hit
+                del unique[key]
+    if unique:
+        workers = 3 if spec["quota"]["kind"] == "agy" else 8
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(workers, len(unique))) as pool:
+            futures = {key: pool.submit(fetch_quota, spec, path, key) for key, path in unique.items()}
+            results.update({key: fut.result() for key, fut in futures.items()})
+        fresh = {quota_cache_key(spec, k): {"windows": v["windows"], "at": v["at"]} for k, v in results.items()
+                 if v and v.get("windows") and not v.get("cached")}
+        if fresh:
+            with _quota_cache_lock:  # the summary fetches several CLIs at once
+                cache = load_json_file(QUOTA_CACHE)
+                cache.update(fresh)
+                save_json_file(QUOTA_CACHE, cache)
     return results
 
 
@@ -1225,7 +1305,7 @@ def account_card(alias: str, label: str, result, is_active: bool, lead: str = ""
     return lines
 
 
-def cmd_list(spec: dict):
+def cmd_list(spec: dict, force: bool = False):
     cli = spec["name"]
     display = spec.get("display_name", cli)
     active = get_active_info(spec)
@@ -1240,7 +1320,7 @@ def cmd_list(spec: dict):
     if active_id:
         targets.append((active_id, token_file))
     with quota_progress(spec):
-        quotas = fetch_quotas(spec, targets)
+        quotas = fetch_quotas(spec, targets, force=force)
 
     print(f"\n=== {display} ({cli}) · {len(accounts)} saved ===")
     if not active:
@@ -1309,7 +1389,7 @@ def saved_readiness(spec: dict, saved: list, active_id):
     return ready, empty, best, oldest
 
 
-def cmd_summary(plugins: dict):
+def cmd_summary(plugins: dict, force: bool = False):
     rows = {name: (get_active_info(plugins[name]), list_saved_accounts(plugins[name])) for name in plugins}
 
     # Live quota for each active account, all CLIs at once; saved accounts come from the cache.
@@ -1318,7 +1398,7 @@ def cmd_summary(plugins: dict):
         if not active or "error" in active:
             return None
         _, token_file, _, _ = plugin_paths(plugins[name])
-        return fetch_quotas(plugins[name], [(active["identity_key"], token_file)]).get(active["identity_key"])
+        return fetch_quotas(plugins[name], [(active["identity_key"], token_file)], force=force).get(active["identity_key"])
 
     with quota_progress(), concurrent.futures.ThreadPoolExecutor(max_workers=len(plugins) or 1) as pool:
         quotas = dict(zip(plugins, pool.map(active_quota, plugins)))
@@ -1352,14 +1432,14 @@ def cmd_summary(plugins: dict):
     print()
 
 
-def cmd_list_all(plugins: dict):
+def cmd_list_all(plugins: dict, force: bool = False):
     """Full list (every saved account with quota) for each CLI that has an active or saved account."""
     shown = 0
     for name in sorted(plugins):
         spec = plugins[name]
         if not get_active_info(spec) and not list_saved_accounts(spec):
             continue
-        cmd_list(spec)
+        cmd_list(spec, force=force)
         shown += 1
     if not shown:
         print("\nNo CLI accounts found. Log in to a CLI, then run 'swapacc <cli> s [alias]'.\n")
@@ -1609,16 +1689,21 @@ def print_help(plugins: dict):
     print("  swapacc <cli> switch|sw|u <alias>     Switch active session")
     print("  swapacc <cli> next|n|r [group|any]    Rotate to the next saved account with 5h quota left")
     print("                                        (agy prefers Gemini; 'n claude' or 'n any' to change)")
+    print("  swapacc <cli> best|b [group|any]      Switch to the saved account with the most quota left")
     print("  swapacc <cli> rm|d <alias>            Remove a saved account profile")
     print(f"  swapacc [<cli>] sync|sy [host] [-p N] Sync accounts & swapacc to remote host (default: {default_host or 'none set'})")
+    print("  swapacc cache clear [<cli>]           Clear cached quota data (all CLIs or one CLI)")
+    print("  swapacc doctor                        Audit saved tokens, duplicates, and cache health")
+    print("  swapacc --statusline [<cli>]          Compact zero-network readout for prompts/tmux")
     print("  swapacc plugins                       List built-in and custom CLI plugins")
     print("  swapacc plugin init <name>            Create a custom JSON plugin template")
+    print("  -f, --force                           Force live quota check for all accounts (ignore exhausted cache)")
 
 
-def run_cli_subcommand(plugins: dict, spec: dict, args: list[str]) -> int:
+def run_cli_subcommand(plugins: dict, spec: dict, args: list[str], force: bool = False) -> int:
     cli = spec["name"]
     if not args:
-        cmd_list(spec)
+        cmd_list(spec, force=force)
         return 0
 
     raw_sub = args[0]
@@ -1629,7 +1714,7 @@ def run_cli_subcommand(plugins: dict, spec: dict, args: list[str]) -> int:
         if rest:
             print(f"❌ Unexpected arguments for '{sub}': {' '.join(rest)}")
             return 1
-        cmd_list(spec)
+        cmd_list(spec, force=force)
         return 0
     elif sub in ["save", "add", "s"]:
         if len(rest) > 1:
@@ -1645,7 +1730,12 @@ def run_cli_subcommand(plugins: dict, spec: dict, args: list[str]) -> int:
         if len(rest) > 1:
             print(f"❌ Unexpected arguments for '{sub}': {' '.join(rest)}. Usage: swapacc {cli} n [group|any]")
             return 1
-        return 0 if rotate(spec, rest[0] if rest else None) else 1
+        return 0 if rotate(spec, rest[0] if rest else None, force=force) else 1
+    elif sub in ["best", "b"]:
+        if len(rest) > 1:
+            print(f"❌ Unexpected arguments for '{sub}': {' '.join(rest)}. Usage: swapacc {cli} best [group|any]")
+            return 1
+        return 0 if rotate(spec, rest[0] if rest else None, force=force, mode="best") else 1
     elif sub in ["rm", "remove", "delete", "d"]:
         if len(rest) != 1:
             print(f"❌ Specify one account alias: swapacc {cli} rm <alias>")
@@ -1709,20 +1799,124 @@ def cmd_summary_json(plugins: dict) -> int:
     return 0
 
 
+def cmd_cache_clear(plugins: dict, cli_name: str | None = None) -> int:
+    if cli_name is not None:
+        cli = cli_name.lower()
+        if cli not in plugins:
+            print(f"❌ Unknown CLI plugin: {cli_name}")
+            return 1
+        with _quota_cache_lock:
+            cache = load_json_file(QUOTA_CACHE)
+            prefix = f"{cli}:"
+            trimmed = {k: v for k, v in cache.items() if not k.startswith(prefix)}
+            if trimmed:
+                save_json_file(QUOTA_CACHE, trimmed)
+            elif QUOTA_CACHE.exists():
+                QUOTA_CACHE.unlink()
+        print(f"🗑️ [{cli}] Cleared quota cache.")
+        return 0
+    with _quota_cache_lock:
+        if QUOTA_CACHE.exists():
+            QUOTA_CACHE.unlink()
+    print("🗑️ Cleared quota cache.")
+    return 0
+
+
+def cmd_doctor(plugins: dict) -> int:
+    issues = []
+    total_saved = 0
+    now = time.time()
+    for name in sorted(plugins):
+        spec = plugins[name]
+        _, _, accounts_dir, _ = plugin_paths(spec)
+        active = get_active_info(spec)
+        saved = list_saved_accounts(spec)
+        total_saved += len(saved)
+        saved_ids = {info["identity_key"] for _, info in saved if info and "error" not in info}
+        if active and "error" in active:
+            issues.append(f"❌ [{name}] active token unreadable: {active['error']}")
+        elif active:
+            if active["identity_key"] not in saved_ids:
+                issues.append(f"⚠️ [{name}] active account ({active['label']}) is unsaved — run 'swapacc {name} s'")
+            if not active.get("has_refresh"):
+                exp = parse_iso(active.get("expiry"))
+                if exp and exp < now:
+                    issues.append(f"⚠️ [{name}] active token expired — run '{name}' or 'airlink login {name}' to refresh")
+        seen_ids = {}
+        comp = spec.get("companion_json")
+        snap_name = comp.get("snapshot_file", "account.json") if isinstance(comp, dict) else None
+        for alias, info in saved:
+            if not info or "error" in info:
+                issues.append(f"❌ [{name}] {alias}: {(info or {}).get('error', 'missing')}")
+                continue
+            seen_ids.setdefault(info["identity_key"], []).append((alias, info["label"]))
+            if snap_name and not (accounts_dir / alias / snap_name).is_file():
+                issues.append(f"⚠️ [{name}] {alias}: missing companion file ({snap_name})")
+            if not info.get("has_refresh"):
+                exp = parse_iso(info.get("expiry"))
+                if exp and exp < now:
+                    issues.append(f"⚠️ [{name}] {alias}: token expired (switch & run '{name}' or 'airlink login {name}')")
+        for _, entries in seen_ids.items():
+            if len(entries) > 1:
+                aliases = ", ".join(a for a, _ in entries)
+                issues.append(f"⚠️ [{name}] duplicate identity ({entries[0][1]}) saved as: {aliases}")
+    if QUOTA_CACHE.exists() and (QUOTA_CACHE.stat().st_mode & 0o777) != 0o600:
+        issues.append(f"⚠️ quota cache permissions are {oct(QUOTA_CACHE.stat().st_mode & 0o777)} (expected 0o600)")
+    if not issues:
+        print(f"✅ swapacc doctor: all {total_saved} saved account(s) across {len(plugins)} plugins look healthy.")
+        return 0
+    for issue in issues:
+        print(f"  {issue}")
+    print(f"⚠️ swapacc doctor: found {len(issues)} issue(s).")
+    return 1
+
+
+def cmd_statusline(plugins: dict, cli_name: str | None = None) -> int:
+    if cli_name is not None:
+        cli = cli_name.lower()
+        if cli not in plugins:
+            return 1
+        targets = [cli]
+    else:
+        targets = sorted(plugins)
+    cache = load_json_file(QUOTA_CACHE)
+    parts = []
+    for name in targets:
+        spec = plugins[name]
+        active = get_active_info(spec)
+        if not active or "error" in active:
+            continue
+        saved = list_saved_accounts(spec)
+        alias = next((a for a, info in saved if info and info.get("identity_key") == active["identity_key"]), active.get("label", "?"))
+        entry = cache.get(quota_cache_key(spec, active["identity_key"]))
+        if isinstance(entry, dict) and entry.get("windows"):
+            parts.append(f"{name}:{alias} {usable_left(entry['windows']):.0f}%")
+        else:
+            parts.append(f"{name}:{alias}")
+    if parts:
+        print(" · ".join(parts))
+    return 0
+
+
 def run_cli(argv: list[str]) -> int:
     plugins = load_plugins()
-    if not argv:
-        cmd_summary(plugins)
-        print("  \033[0;90mswapacc l · every account    swapacc <cli> n · rotate    swapacc -h · help\033[0m\n")
-        return 0
-
-    if argv[0] == "--hook-info" and len(argv) == 2:
+    if argv == ["--hook-info", argv[1]] if len(argv) == 2 else False:
         return cmd_hook_info(plugins, argv[1])
-    if argv[0] == "--summary-json" and len(argv) == 1:
+    if argv == ["--summary-json"]:
         return cmd_summary_json(plugins)
+    if argv and argv[0] == "--statusline" and len(argv) <= 2:
+        return cmd_statusline(plugins, argv[1] if len(argv) == 2 else None)
 
     if any(a in ["-h", "--help"] for a in argv):
         print_help(plugins)
+        return 0
+
+    force = any(a in ("-f", "--force") for a in argv)
+    argv = [a for a in argv if a not in ("-f", "--force")]
+
+    if not argv:
+        cmd_summary(plugins, force=force)
+        print("  \033[0;90mswapacc l · every account    swapacc <cli> n · rotate    swapacc -h · help\033[0m\n")
         return 0
 
     first = argv[0].lower()
@@ -1732,8 +1926,15 @@ def run_cli(argv: list[str]) -> int:
         print_help(plugins)
         return 0
     elif first in ["list", "l", "ls"] and not rest:
-        cmd_list_all(plugins)
+        cmd_list_all(plugins, force=force)
         return 0
+    elif first == "doctor" and not rest:
+        return cmd_doctor(plugins)
+    elif first == "cache":
+        if rest and rest[0] == "clear" and len(rest) <= 2:
+            return cmd_cache_clear(plugins, rest[1] if len(rest) == 2 else None)
+        print("Usage: swapacc cache clear [<cli>]")
+        return 1
     elif first in ["plugins", "plugin"]:
         if not rest or rest == ["list"]:
             cmd_plugins(plugins)
@@ -1748,7 +1949,7 @@ def run_cli(argv: list[str]) -> int:
             return 1
         return 0 if sync_plugins(plugins, sorted(plugins), target=target, port=port) else 1
     elif first in plugins:
-        return run_cli_subcommand(plugins, plugins[first], rest)
+        return run_cli_subcommand(plugins, plugins[first], rest, force=force)
     else:
         print(f"Unknown CLI plugin or command: {argv[0]}")
         print_help(plugins)

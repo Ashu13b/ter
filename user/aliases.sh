@@ -4,9 +4,9 @@ alias ls='ls --color=auto --group-directories-first'; alias ll='ls -lah'
 # ── Navigation ──
 cd() {
     if [ "$1" = "ws" ]; then
-        builtin cd /storage/emulated/0/workspace
+        builtin cd "$(_ter_workspace_dir)"
     elif [ "$1" = "dl" ]; then
-        builtin cd /storage/emulated/0/Download
+        builtin cd "$(_ter_download_dir)"
     else
         builtin cd "$@"
     fi
@@ -20,7 +20,7 @@ up() {
         echo "Usage: up  Update the package index and upgrade all packages"
         return 0
     fi
-    pkg update && pkg upgrade -y
+    _ter_pkg_upgrade
 }
 alias re='unset TER_LOADED_PID; [ -n "$ZSH_VERSION" ] && source ~/.zshrc || source ~/.bashrc'
 
@@ -42,7 +42,7 @@ fix-termux() {
         echo "Usage: fix-termux  Reload Termux settings and reset the terminal"
         return 0
     fi
-    termux-reload-settings && reset
+    _ter_reload_settings && reset
 }
 # unstuck: clear leaked xterm mouse-tracking after a dead SSH/tailscale/vim
 # session leaves Termux echoing `65;39;38M`-style garbage on every touch.

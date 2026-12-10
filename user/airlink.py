@@ -1073,12 +1073,38 @@ def run_airlink(argv: list[str]) -> int:
     parser.add_argument("--open", action="store_true", help="Open captured URL in local phone browser")
     parser.add_argument("--clip", action="store_true", help="Silently copy captured URL to clipboard")
     parser.add_argument("--local", action="store_true", help="Force local execution (do not treat first arg as SSH host)")
-    parser.add_argument("--relay", nargs="?", const="__auto__", default=None, help="Expose gateway via public relay (cloudflared or optional SSH VM host)")
+    parser.add_argument("--relay", action="store_const", const="__auto__", default=None, help="Expose gateway via public relay (cloudflared or optional SSH VM host: --relay=host)")
     parser.add_argument("--no-save", action="store_true", help="Do not auto-save token via swapacc")
     parser.add_argument("--no-launch", action="store_true", help="Do not re-launch CLI after reauth completes")
     parser.add_argument("--reauth", "--login", "--new", dest="reauth", action="store_true", help="Start fresh login flow for a swapacc-managed CLI (safely backs up current session)")
 
-    opts, remaining = parser.parse_known_args(argv)
+    remote_hosts = _resolve_ssh_hosts()
+    relay_override = None
+    filtered_argv = []
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--":
+            filtered_argv.extend(argv[i:])
+            break
+        if arg.startswith("--relay="):
+            relay_override = arg.split("=", 1)[1] or "__auto__"
+            i += 1
+            continue
+        if arg == "--relay":
+            if i + 2 < len(argv) and argv[i + 1] in remote_hosts:
+                relay_override = argv[i + 1]
+                i += 2
+            else:
+                relay_override = "__auto__"
+                i += 1
+            continue
+        filtered_argv.append(arg)
+        i += 1
+
+    opts, remaining = parser.parse_known_args(filtered_argv)
+    if relay_override is not None:
+        opts.relay = relay_override
     raw_args = list(opts.args) + list(remaining)
 
     if not raw_args:
@@ -1105,7 +1131,6 @@ def run_airlink(argv: list[str]) -> int:
         return 1
 
     first = raw_args[0]
-    remote_hosts = _resolve_ssh_hosts()
     is_remote = (not opts.local) and (first in remote_hosts) and len(raw_args) > 1
     target_node = first if is_remote else None
     cmd_tokens = raw_args[1:] if is_remote else raw_args
@@ -1195,14 +1220,25 @@ def run_airlink(argv: list[str]) -> int:
         except Exception:
             pass
 
-    proc = subprocess.Popen(
-        exec_args,
-        stdin=slave_fd,
-        stdout=slave_fd,
-        stderr=slave_fd,
-        env=env,
-        close_fds=True,
-    )
+    try:
+        proc = subprocess.Popen(
+            exec_args,
+            stdin=slave_fd,
+            stdout=slave_fd,
+            stderr=slave_fd,
+            env=env,
+            close_fds=True,
+        )
+    except FileNotFoundError:
+        os.close(slave_fd)
+        os.close(master_fd)
+        sys.stderr.write(f"❌ Command not found: {exec_args[0]}\n")
+        return 127
+    except OSError as e:
+        os.close(slave_fd)
+        os.close(master_fd)
+        sys.stderr.write(f"❌ Failed to launch {exec_args[0]}: {e}\n")
+        return 1
     os.close(slave_fd)
 
     old_tty = None

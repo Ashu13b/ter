@@ -2,8 +2,13 @@ import subprocess, sys, re, os, json, time, importlib, threading
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from adb_common import get_adb_device, protected_packages, run_adb as _run_adb
 
-TASK_FILE = os.path.expanduser("~/.termux/bg_tasks.json")
-LOG_DIR = os.path.expanduser("~/.termux/bg_logs")
+_STATE_BASE = (
+    os.path.expanduser("~/.termux")
+    if (os.environ.get("TER_PLATFORM") == "termux" or os.path.isdir("/data/data/com.termux"))
+    else os.path.expanduser("~/.config/ter")
+)
+TASK_FILE = os.path.join(_STATE_BASE, "bg_tasks.json")
+LOG_DIR = os.path.join(_STATE_BASE, "bg_logs")
 
 def make_link(url, text):
     return f"\033]8;;{url}\033\\{text}\033]8;;\033\\"

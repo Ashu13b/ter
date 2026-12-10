@@ -28,7 +28,7 @@ scan() {
     fi
 
     if ! command -v nmap >/dev/null 2>&1; then
-        echo "scan needs nmap. Install it with: pkg install nmap" >&2
+        echo "scan needs nmap. Install it with: $(_ter_pkg_hint nmap)" >&2
         return 1
     fi
 

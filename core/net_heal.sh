@@ -31,6 +31,7 @@ _ter_net_heal_fresh() {
 
 _ter_heal_dns() {
     local force="${1:-}"
+    type _ter_is_termux >/dev/null 2>&1 && ! _ter_is_termux && return 0
     [ -n "${PREFIX:-}" ] && [ -d "$PREFIX/etc" ] || return 0
     local etc_dir="$PREFIX/etc"
     local hosts="$etc_dir/hosts"

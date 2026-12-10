@@ -274,7 +274,11 @@ swapacc agy s [alias]             # save current session (never overwrites other
 swapacc agy gk                    # quick-switch directly by alias (or: swapacc agy sw gk)
 swapacc agy n                     # rotate to the next saved account that still has 5h quota
 swapacc agy n claude              # same, but look for Claude/GPT quota first (or: n any)
+swapacc agy best                  # switch to the saved account with the most quota left (alias: b)
 swapacc agy d old-alias           # remove a saved account profile
+swapacc cache clear [cli]         # clear cached quota data (all CLIs or one CLI)
+swapacc doctor                    # audit saved tokens, duplicates, and cache health
+swapacc --statusline [cli]        # compact zero-network readout for prompts/tmux
 
 # Switch other CLIs the exact same way
 swapacc codex l
@@ -307,7 +311,7 @@ ter account agy l
 | `codex` | `5h` and `7d` windows | Same rule as Claude. |
 | `opencode`, custom | nothing | No quota API. |
 
-When a lookup fails (offline, for example), the last good result from `~/.cache/ter/swapacc-quota.json` is shown with its age. Set `SWAPACC_NO_QUOTA=1` to skip the lookup.
+When a lookup fails (offline, for example), the last good result from `~/.cache/ter/swapacc-quota.json` is shown with its age. Accounts whose cached quota is already exhausted until a known future reset are also served from cache without a live lookup; pass `-f` / `--force` (e.g. `swapacc -f`, `swapacc agy l -f`, `swapacc agy n -f`) to force a live check for all accounts. Set `SWAPACC_NO_QUOTA=1` to skip the lookup.
 
 ### ⚡ Cross-Device Auth Bridge & URL Toolkit (`airlink`)
 Generalized cross-device auth bridge (Termux, remote VM, other mobile phones). Captures any CLI login URL, serves a LAN/Tailscale gateway or public relay (`--relay` via `cloudflared`/SSH), replays `127.0.0.1` loopback callbacks, and auto-saves updated tokens via `swapacc`.

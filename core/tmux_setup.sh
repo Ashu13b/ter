@@ -45,8 +45,12 @@ _ter_tmux_set_autostart() {
 _ter_tmux_enable() {
     local template="$1"
     if ! command -v tmux >/dev/null 2>&1 && [ "${TER_SKIP_PKG:-0}" != "1" ]; then
-        command -v pkg >/dev/null 2>&1 || return 1
-        DEBIAN_FRONTEND=noninteractive pkg install -y tmux || return 1
+        if type _ter_pkg_install >/dev/null 2>&1; then
+            _ter_pkg_install tmux || return 1
+        else
+            command -v pkg >/dev/null 2>&1 || return 1
+            DEBIAN_FRONTEND=noninteractive pkg install -y tmux || return 1
+        fi
     fi
     _ter_tmux_link_config "$template" || return 1
     _ter_tmux_set_autostart true

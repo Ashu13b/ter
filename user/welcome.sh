@@ -27,7 +27,12 @@ welcome() {
     fi
 
     local RULE="${C_MAGENTA}────────────────────────────────────────────────────────────${C_RESET}"
-    local banner="${PREFIX:-/data/data/com.termux/files/usr}/etc/motd"
+    local banner
+    if type _ter_motd_path >/dev/null 2>&1; then
+        banner=$(_ter_motd_path)
+    else
+        banner="${PREFIX:-/data/data/com.termux/files/usr}/etc/motd"
+    fi
     [ -f "$banner" ] || banner="${TER_REPO_DIR:-$HOME/ter}/motd"
     [ -f "$banner" ] && cat "$banner"
 

@@ -2,8 +2,8 @@
 # ── TER: Termux Environment Setup ──
 set -euo pipefail
 
-# Sanitize PATH: prioritize Termux system binaries to avoid broken wrappers (e.g. nexus/bin)
-export PATH="/data/data/com.termux/files/usr/bin:$PATH"
+# Sanitize PATH: prioritize Termux system binaries when present.
+[ -d "/data/data/com.termux/files/usr/bin" ] && export PATH="/data/data/com.termux/files/usr/bin:$PATH"
 
 info() { echo -e "\e[34m[INFO]\e[0m $*"; }
 success() { echo -e "\e[32m[OK]\e[0m $*"; }
@@ -11,11 +11,15 @@ warn() { echo -e "\e[33m[WARN]\e[0m $*"; }
 
 REPO_DIR=$(cd "$(dirname "$0")" && pwd)
 TARGET="$HOME/.shell.d"
+if [ -f "$REPO_DIR/core/00-platform.sh" ]; then
+    . "$REPO_DIR/core/00-platform.sh"
+fi
 
 TER_ALL_BUNDLES="standard ai android network dev media-ml"
 BUNDLE_CONF="$HOME/.config/ter/bundles.conf"
 REQUESTED_BUNDLES=""
 BUNDLE_BASE="auto"
+TER_MODULES="${TER_MODULES:-all}"
 expect_with=0
 
 # Parse CLI arguments early
@@ -34,6 +38,7 @@ for arg in "$@"; do
         --all) BUNDLE_BASE="all" ;;
         --minimal) BUNDLE_BASE="minimal" ;;
         --choose) BUNDLE_BASE="choose" ;;
+        --core-only) TER_MODULES="core" ;;
     esac
 done
 if [ "$expect_with" = "1" ]; then
@@ -241,27 +246,80 @@ done
 SELECTED_BUNDLES="$normalized_bundles"
 info "Bundles: core${SELECTED_BUNDLES:+ $SELECTED_BUNDLES}"
 
-# Install required packages (idempotent — pkg is a no-op if already present).
-if [ -f "$REPO_DIR/packages.txt" ] && command -v pkg >/dev/null 2>&1; then
-    # Strip comments and blank lines without allowing package names to glob.
-    mapfile -t PKGS < <(sed -E 's/[[:space:]]*#.*$//' "$REPO_DIR/packages.txt" | awk 'NF { print $1 }')
-    if [ "${#PKGS[@]}" -gt 0 ] && [ "${TER_SKIP_PKG:-0}" != "1" ]; then
-        info "Ensuring packages: ${PKGS[*]}"
-        # Auto-heal interrupted dpkg state from previously aborted/killed runs
-        dpkg --configure -a >/dev/null 2>&1 || true
-        # Preserve user-edited Termux configuration during unattended runs.
-        if DEBIAN_FRONTEND=noninteractive pkg install -y \
-            -o Dpkg::Options::=--force-confold "${PKGS[@]}" >/dev/null 2>&1; then
-            success "Packages OK."
+_ter_map_pkg_for_apt() {
+    case "$1" in
+        termux-*|*-repo|glibc-runner|proot-distro|resolv-conf|ndk-sysroot|libc++|command-not-found|dx|tailscale-termux|which)
+            return 1 ;;
+        python) echo "python3" ;;
+        python-pip) echo "python3-pip" ;;
+        python-cryptography) echo "python3-cryptography" ;;
+        python-numpy) echo "python3-numpy" ;;
+        python-psutil) echo "python3-psutil" ;;
+        python-scipy) echo "python3-scipy" ;;
+        openssh) echo "openssh-client" ;;
+        openjdk-17) echo "openjdk-17-jdk" ;;
+        ncurses-utils) echo "ncurses-bin" ;;
+        inetutils) echo "inetutils-ping" ;;
+        mandoc) echo "man-db" ;;
+        rust) echo "rustc" ;;
+        android-tools) echo "adb" ;;
+        libxslt) echo "xsltproc" ;;
+        tesseract) echo "tesseract-ocr" ;;
+        poppler) echo "poppler-utils" ;;
+        vulkan-headers) echo "libvulkan-dev" ;;
+        opencl-vendor-driver) echo "ocl-icd-opencl-dev" ;;
+        *) echo "$1" ;;
+    esac
+}
+
+_ter_resolve_pkg_list() {
+    local pkg mapped
+    for pkg in "$@"; do
+        if _ter_is_termux; then
+            printf '%s\n' "$pkg"
         else
-            # Try auto-repairing dpkg once in case of lock/interrupted package
+            mapped=$(_ter_map_pkg_for_apt "$pkg") || continue
+            if command -v apt-cache >/dev/null 2>&1; then
+                apt-cache show "$mapped" >/dev/null 2>&1 || continue
+            fi
+            printf '%s\n' "$mapped"
+        fi
+    done
+}
+
+# Install required packages (idempotent — pkg/apt is a no-op if already present).
+if [ -f "$REPO_DIR/packages.txt" ] && [ "${TER_SKIP_PKG:-0}" != "1" ]; then
+    # Strip comments and blank lines without allowing package names to glob.
+    mapfile -t RAW_PKGS < <(sed -E 's/[[:space:]]*#.*$//' "$REPO_DIR/packages.txt" | awk 'NF { print $1 }')
+    mapfile -t PKGS < <(_ter_resolve_pkg_list "${RAW_PKGS[@]}")
+    if [ "${#PKGS[@]}" -gt 0 ]; then
+        if _ter_is_termux && command -v pkg >/dev/null 2>&1; then
+            info "Ensuring packages: ${PKGS[*]}"
+            # Auto-heal interrupted dpkg state from previously aborted/killed runs
             dpkg --configure -a >/dev/null 2>&1 || true
+            # Preserve user-edited Termux configuration during unattended runs.
             if DEBIAN_FRONTEND=noninteractive pkg install -y \
                 -o Dpkg::Options::=--force-confold "${PKGS[@]}" >/dev/null 2>&1; then
-                success "Packages OK (after dpkg repair)."
+                success "Packages OK."
+            else
+                # Try auto-repairing dpkg once in case of lock/interrupted package
+                dpkg --configure -a >/dev/null 2>&1 || true
+                if DEBIAN_FRONTEND=noninteractive pkg install -y \
+                    -o Dpkg::Options::=--force-confold "${PKGS[@]}" >/dev/null 2>&1; then
+                    success "Packages OK (after dpkg repair)."
+                else
+                    echo "Required package installation failed; TER was not deployed." >&2
+                    echo "Tip: Run 'dpkg --configure -a' or use 'TER_SKIP_PKG=1 bash install.sh' if packages are already installed." >&2
+                    exit 1
+                fi
+            fi
+        elif ! _ter_is_termux && command -v apt-get >/dev/null 2>&1; then
+            info "Ensuring packages (apt): ${PKGS[*]}"
+            if _ter_pkg_install "${PKGS[@]}" >/dev/null 2>&1; then
+                success "Packages OK."
             else
                 echo "Required package installation failed; TER was not deployed." >&2
-                echo "Tip: Run 'dpkg --configure -a' or use 'TER_SKIP_PKG=1 bash install.sh' if packages are already installed." >&2
+                echo "Tip: Use 'TER_SKIP_PKG=1 bash install.sh' if packages are already installed." >&2
                 exit 1
             fi
         fi
@@ -277,33 +335,44 @@ if [ "${TER_SKIP_PKG:-0}" != "1" ] && command -v python3 >/dev/null 2>&1 \
 fi
 
 # Bundles are best-effort: a failure here never blocks deployment.
-if [ "${TER_SKIP_PKG:-0}" != "1" ] && command -v pkg >/dev/null 2>&1; then
-    # Repository packages must land, and the index refresh, before their contents.
-    NEW_REPOS=()
-    for bundle in $SELECTED_BUNDLES; do
-        while IFS= read -r package; do
-            case "$package" in
-                *-repo) dpkg -s "$package" >/dev/null 2>&1 || NEW_REPOS+=("$package") ;;
-            esac
-        done < <(_ter_bundle_packages "$bundle")
-    done
-    if [ "${#NEW_REPOS[@]}" -gt 0 ]; then
-        info "Enabling repositories: ${NEW_REPOS[*]}"
-        if DEBIAN_FRONTEND=noninteractive pkg install -y "${NEW_REPOS[@]}" >/dev/null 2>&1; then
-            DEBIAN_FRONTEND=noninteractive pkg update -y >/dev/null 2>&1 || warn "Package index refresh had warnings."
-        else
-            warn "Could not enable repositories: ${NEW_REPOS[*]}"
+if [ "${TER_SKIP_PKG:-0}" != "1" ]; then
+    if _ter_is_termux && command -v pkg >/dev/null 2>&1; then
+        # Repository packages must land, and the index refresh, before their contents.
+        NEW_REPOS=()
+        for bundle in $SELECTED_BUNDLES; do
+            while IFS= read -r package; do
+                case "$package" in
+                    *-repo) dpkg -s "$package" >/dev/null 2>&1 || NEW_REPOS+=("$package") ;;
+                esac
+            done < <(_ter_bundle_packages "$bundle")
+        done
+        if [ "${#NEW_REPOS[@]}" -gt 0 ]; then
+            info "Enabling repositories: ${NEW_REPOS[*]}"
+            if DEBIAN_FRONTEND=noninteractive pkg install -y "${NEW_REPOS[@]}" >/dev/null 2>&1; then
+                DEBIAN_FRONTEND=noninteractive pkg update -y >/dev/null 2>&1 || warn "Package index refresh had warnings."
+            else
+                warn "Could not enable repositories: ${NEW_REPOS[*]}"
+            fi
         fi
     fi
     for bundle in $SELECTED_BUNDLES; do
-        mapfile -t BUNDLE_PKGS < <(_ter_bundle_packages "$bundle")
+        mapfile -t RAW_BUNDLE_PKGS < <(_ter_bundle_packages "$bundle")
+        mapfile -t BUNDLE_PKGS < <(_ter_resolve_pkg_list "${RAW_BUNDLE_PKGS[@]}")
         [ "${#BUNDLE_PKGS[@]}" -gt 0 ] || continue
         info "Ensuring $bundle bundle (${#BUNDLE_PKGS[@]} packages)..."
-        if DEBIAN_FRONTEND=noninteractive pkg install -y \
-            -o Dpkg::Options::=--force-confold "${BUNDLE_PKGS[@]}" >/dev/null 2>&1; then
-            success "Bundle $bundle OK."
-        else
-            warn "Bundle $bundle failed; continuing. Retry: bash install.sh --with $bundle"
+        if _ter_is_termux && command -v pkg >/dev/null 2>&1; then
+            if DEBIAN_FRONTEND=noninteractive pkg install -y \
+                -o Dpkg::Options::=--force-confold "${BUNDLE_PKGS[@]}" >/dev/null 2>&1; then
+                success "Bundle $bundle OK."
+            else
+                warn "Bundle $bundle failed; continuing. Retry: bash install.sh --with $bundle"
+            fi
+        elif ! _ter_is_termux && command -v apt-get >/dev/null 2>&1; then
+            if _ter_pkg_install "${BUNDLE_PKGS[@]}" >/dev/null 2>&1; then
+                success "Bundle $bundle OK."
+            else
+                warn "Bundle $bundle failed; continuing. Retry: bash install.sh --with $bundle"
+            fi
         fi
     done
 fi
@@ -315,7 +384,7 @@ if [ -f "$REPO_DIR/core/net_heal.sh" ]; then
 fi
 
 # Storage permission (cd ws / cd dl depend on ~/storage existing).
-if [ ! -d "$HOME/storage" ] && command -v termux-setup-storage >/dev/null 2>&1; then
+if _ter_is_termux && [ ! -d "$HOME/storage" ] && command -v termux-setup-storage >/dev/null 2>&1; then
     info "Requesting storage permission (accept the Android prompt)..."
     termux-setup-storage
 fi
@@ -332,7 +401,7 @@ had_config=0
 
 info "Creating directory layout..."
 mkdir -p "$TARGET"/{core,network,user,apps,docs}
-mkdir -p "$HOME/.termux"
+_ter_is_termux && mkdir -p "$HOME/.termux"
 mkdir -p "$HOME/.local/bin"
 CONFIG_DIR="$HOME/.config/ter"
 BACKUP_ROOT="$CONFIG_DIR/backups"
@@ -508,6 +577,9 @@ was_managed() {
 
 info "Staging shell modules..."
 for dir in core network user docs; do
+    if [ "$TER_MODULES" = "core" ] && [ "$dir" = "network" ]; then
+        continue
+    fi
     src="$REPO_DIR/$dir"
     dst="$TARGET/$dir"
     [ -d "$src" ] || continue
@@ -533,6 +605,17 @@ for dir in core network user docs; do
         done
         echo "Failed to stage $dir; deployment was not started." >&2
         exit 1
+    fi
+    if [ "$TER_MODULES" = "core" ] && [ "$dir" = "user" ]; then
+        (
+            cd "$stage"
+            for item in *; do
+                case "$item" in
+                    02-tmux.sh|aliases.sh|tab_title.sh|ter_cmd.sh|welcome.sh|z-run.sh) ;;
+                    *) rm -rf "$item" ;;
+                esac
+            done
+        )
     fi
 
     # Preserve only genuinely custom files. Files recorded as managed (or
@@ -636,7 +719,7 @@ if [ -d "$REPO_DIR/extras" ]; then
     cp -R "$REPO_DIR/extras"/. "$TARGET/extras"/
 fi
 
-if [ -f "$REPO_DIR/user/swapacc.py" ]; then
+if [ -f "$TARGET/user/swapacc.py" ]; then
     mkdir -p "$HOME/.local/bin"
     cp "$REPO_DIR/user/swapacc.py" "$HOME/.local/bin/swapacc"
     chmod +x "$HOME/.local/bin/swapacc"
@@ -646,7 +729,7 @@ if [ -f "$REPO_DIR/user/swapacc.py" ]; then
     success "swapacc deployed to ~/.local/bin/swapacc"
 fi
 
-if [ -f "$REPO_DIR/user/airlink.py" ]; then
+if [ -f "$TARGET/user/airlink.py" ]; then
     mkdir -p "$HOME/.local/bin"
     cp "$REPO_DIR/user/airlink.py" "$HOME/.local/bin/airlink"
     chmod +x "$HOME/.local/bin/airlink"
@@ -670,35 +753,38 @@ if [ -f "$REPO_DIR/extras/opencode-runner.sh" ]; then
 fi
 
 
-# A per-device keyboard in ~/.config/ter overrides the generic default.
-if [ -f "$HOME/.config/ter/termux.properties" ]; then
-    cp "$HOME/.config/ter/termux.properties" "$HOME/.termux/termux.properties"
-    success "Per-device keyboard layout deployed."
-elif [ -f "$REPO_DIR/termux.properties" ]; then
-    cp "$REPO_DIR/termux.properties" "$HOME/.termux/termux.properties"
-    success "Keyboard layout deployed."
-fi
-
-# Colors and font are seeded only when missing, so a later pick is never reverted.
-# No default font ships: Termux's built-in monospace is the safe fallback.
-if [ ! -e "$HOME/.termux/colors.properties" ]; then
-    if [ -f "$HOME/.config/ter/colors.properties" ]; then
-        cp "$HOME/.config/ter/colors.properties" "$HOME/.termux/colors.properties"
-        success "Personal colors restored."
-    elif [ -f "$REPO_DIR/colors.properties" ]; then
-        cp "$REPO_DIR/colors.properties" "$HOME/.termux/colors.properties"
-        success "Default colors deployed."
+# Termux UI/keyboard/shell config only applies inside Termux.
+if _ter_is_termux; then
+    # A per-device keyboard in ~/.config/ter overrides the generic default.
+    if [ -f "$HOME/.config/ter/termux.properties" ]; then
+        cp "$HOME/.config/ter/termux.properties" "$HOME/.termux/termux.properties"
+        success "Per-device keyboard layout deployed."
+    elif [ -f "$REPO_DIR/termux.properties" ]; then
+        cp "$REPO_DIR/termux.properties" "$HOME/.termux/termux.properties"
+        success "Keyboard layout deployed."
     fi
-fi
-if [ ! -e "$HOME/.termux/font.ttf" ] && [ -f "$HOME/.config/ter/font.ttf" ]; then
-    cp "$HOME/.config/ter/font.ttf" "$HOME/.termux/font.ttf"
-    success "Personal font restored."
-fi
 
-# Zsh becomes the login shell only when none has been chosen.
-if [ ! -e "$HOME/.termux/shell" ] && [ ! -L "$HOME/.termux/shell" ] && command -v zsh >/dev/null 2>&1; then
-    ln -s "$(command -v zsh)" "$HOME/.termux/shell"
-    success "Zsh set as the default shell."
+    # Colors and font are seeded only when missing, so a later pick is never reverted.
+    # No default font ships: Termux's built-in monospace is the safe fallback.
+    if [ ! -e "$HOME/.termux/colors.properties" ]; then
+        if [ -f "$HOME/.config/ter/colors.properties" ]; then
+            cp "$HOME/.config/ter/colors.properties" "$HOME/.termux/colors.properties"
+            success "Personal colors restored."
+        elif [ -f "$REPO_DIR/colors.properties" ]; then
+            cp "$REPO_DIR/colors.properties" "$HOME/.termux/colors.properties"
+            success "Default colors deployed."
+        fi
+    fi
+    if [ ! -e "$HOME/.termux/font.ttf" ] && [ -f "$HOME/.config/ter/font.ttf" ]; then
+        cp "$HOME/.config/ter/font.ttf" "$HOME/.termux/font.ttf"
+        success "Personal font restored."
+    fi
+
+    # Zsh becomes the login shell only when none has been chosen.
+    if [ ! -e "$HOME/.termux/shell" ] && [ ! -L "$HOME/.termux/shell" ] && command -v zsh >/dev/null 2>&1; then
+        ln -s "$(command -v zsh)" "$HOME/.termux/shell"
+        success "Zsh set as the default shell."
+    fi
 fi
 
 # Clone to a stage path so an interrupted download is never treated as installed.
@@ -772,8 +858,9 @@ if [ -f "$REPO_DIR/make_motd.py" ] && [ "${TER_SKIP_MOTD:-0}" != "1" ]; then
     (cd "$REPO_DIR" && python3 make_motd.py >/dev/null 2>&1) && success "MOTD regenerated."
 fi
 if [ -f "$REPO_DIR/motd" ] && [ "${TER_SKIP_MOTD:-0}" != "1" ]; then
-    MOTD_TARGET="/data/data/com.termux/files/usr/etc/motd"
-    if [ -w "$MOTD_TARGET" ]; then
+    MOTD_TARGET=$(_ter_motd_path)
+    mkdir -p "$(dirname "$MOTD_TARGET")" 2>/dev/null || true
+    if [ -w "$MOTD_TARGET" ] || { [ ! -e "$MOTD_TARGET" ] && [ -w "$(dirname "$MOTD_TARGET")" ]; }; then
         cp "$REPO_DIR/motd" "$MOTD_TARGET"
         success "System MOTD updated."
     fi
