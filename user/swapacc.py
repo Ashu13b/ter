@@ -22,6 +22,7 @@ import tempfile
 import termios
 import threading
 import time
+import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -128,6 +129,41 @@ BUILTIN_PLUGINS = {
         "email_paths": [],
         "jwt_paths": [],
         "process_patterns": ["gh"],
+    },
+    "kaggle": {
+        "name": "kaggle",
+        "display_name": "Kaggle CLI",
+        "base_dir": "~/.kaggle",
+        "token_file": "kaggle.json",
+        "accounts_dir": "accounts",
+        "email_paths": ["username"],
+        "jwt_paths": [],
+        "process_patterns": ["kaggle"],
+    },
+    "supabase": {
+        "name": "supabase",
+        "display_name": "Supabase CLI",
+        "token_format": "raw",
+        "base_dir": "~/.supabase",
+        "token_file": "access-token",
+        "accounts_dir": "accounts",
+        "email_paths": ["label"],
+        "jwt_paths": [],
+        "process_patterns": ["supabase"],
+    },
+    "wrangler": {
+        "name": "wrangler",
+        "display_name": "Cloudflare Wrangler",
+        "token_format": "toml",
+        "base_dir": "~/.config/.wrangler/config",
+        "token_file": "default.toml",
+        "accounts_dir": "accounts",
+        "email_paths": ["label"],
+        "jwt_paths": [],
+        "refresh_path": "refresh_token",
+        "expiry_path": "expiration_time",
+        "expiry_unit": "iso",
+        "process_patterns": ["wrangler"],
     },
 }
 
@@ -375,9 +411,21 @@ def read_profile_info(spec: dict, token_path: Path, companion_snapshot_or_live: 
     if not token_path.is_file():
         return None
     try:
-        primary_data = json.loads(token_path.read_text(encoding="utf-8"))
+        fmt = spec.get("token_format", "json")
+        if fmt == "toml":
+            with open(token_path, "rb") as fh:
+                primary_data = tomllib.load(fh)
+            tok = str(primary_data.get("oauth_token") or "")
+            if tok and "label" not in primary_data:
+                primary_data["label"] = f"{tok[:6]}…{tok[-4:]}" if len(tok) >= 12 else "oauth"
+        elif fmt == "raw":
+            raw_tok = token_path.read_text(encoding="utf-8").strip()
+            masked = f"{raw_tok[:6]}…{raw_tok[-4:]}" if len(raw_tok) >= 12 else "token"
+            primary_data = {"token": raw_tok, "label": masked}
+        else:
+            primary_data = json.loads(token_path.read_text(encoding="utf-8"))
         if not isinstance(primary_data, dict):
-            return {"error": "Token JSON must be an object"}
+            return {"error": "Token data must be an object"}
         companion_data = None
         companion_spec = spec.get("companion_json")
         if isinstance(companion_spec, dict) and companion_snapshot_or_live and companion_snapshot_or_live.is_file():
