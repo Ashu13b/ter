@@ -118,6 +118,17 @@ BUILTIN_PLUGINS = {
         "expiry_unit": "epoch_ms",
         "process_patterns": ["clasp"],
     },
+    "gh": {
+        "name": "gh",
+        "display_name": "GitHub CLI",
+        "kind": "gh",
+        "base_dir": "~/.config/gh",
+        "token_file": "hosts.yml",
+        "accounts_dir": "accounts",
+        "email_paths": [],
+        "jwt_paths": [],
+        "process_patterns": ["gh"],
+    },
 }
 
 
@@ -385,12 +396,48 @@ def read_profile_info(spec: dict, token_path: Path, companion_snapshot_or_live: 
         return {"error": str(e)}
 
 
+def _gh_accounts() -> tuple[str | None, list[str]]:
+    """Return (active_user, all_users) from `gh auth status`."""
+    if not shutil.which("gh"):
+        return None, []
+    try:
+        res = subprocess.run(["gh", "auth", "status"], capture_output=True, text=True, timeout=5)
+        out = (res.stdout or "") + "\n" + (res.stderr or "")
+    except Exception:
+        return None, []
+    users: list[str] = []
+    active: str | None = None
+    current_user: str | None = None
+    for line in out.splitlines():
+        m = re.search(r"Logged in to [^\s]+ account ([^\s(]+)", line)
+        if m:
+            current_user = m.group(1)
+            if current_user not in users:
+                users.append(current_user)
+            continue
+        if current_user and "Active account:" in line:
+            if "true" in line.lower():
+                active = current_user
+            current_user = None
+    if active is None and len(users) == 1:
+        active = users[0]
+    return active, users
+
+
 def get_active_info(spec: dict):
+    if spec.get("kind") == "gh":
+        active, _ = _gh_accounts()
+        if not active:
+            return None
+        return {"label": active, "identity_key": active, "method": "gh", "is_expired": False}
     _, token_file, _, companion_path = plugin_paths(spec)
     return read_profile_info(spec, token_file, companion_path, is_live_companion=True)
 
 
 def list_saved_accounts(spec: dict):
+    if spec.get("kind") == "gh":
+        _, users = _gh_accounts()
+        return [(u, {"label": u, "identity_key": u, "method": "gh", "is_expired": False}) for u in users]
     _, _, accounts_dir, _ = plugin_paths(spec)
     ensure_private_dir(accounts_dir, 0o700)
     token_name = Path(spec["token_file"]).name
@@ -618,6 +665,16 @@ def switch_to(spec: dict, target_name: str) -> bool:
     cli = spec["name"]
     if not target_name or not target_name.strip():
         print("❌ Please specify an account alias or email.")
+        return False
+
+    if spec.get("kind") == "gh":
+        if not shutil.which("gh"):
+            print("❌ 'gh' CLI is not installed.")
+            return False
+        res = subprocess.run(["gh", "auth", "switch", "-u", target_name.strip()])
+        if res.returncode == 0:
+            print(f"✅ Switched {cli} to '{target_name.strip()}'.")
+            return True
         return False
 
     _, _, accounts_dir, _ = plugin_paths(spec)

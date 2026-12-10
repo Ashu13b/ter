@@ -8,7 +8,7 @@ swapacc() {
 _ter_swapacc_plugins() {
     [ -n "${ZSH_VERSION:-}" ] && setopt local_options null_glob 2>/dev/null || true
     local pdir="${SWAPACC_PLUGINS_DIR:-$HOME/.config/ter/account-plugins}"
-    local list="agy codex claude opencode clasp" f
+    local list="agy codex claude opencode clasp gh" f
     if [ -d "$pdir" ]; then
         for f in "$pdir"/*.json; do
             [ -f "$f" ] || continue
