@@ -1,5 +1,5 @@
 #!/bin/bash
-# ── TER: Termux Environment Setup ──
+# ── TER: Terminal Environment Setup ──
 set -euo pipefail
 
 # Sanitize PATH: prioritize Termux system binaries when present.
@@ -52,7 +52,7 @@ for bundle in $REQUESTED_BUNDLES; do
     esac
 done
 
-echo -e "\n\e[1;35m══ TER: Termux Environment Installer ══\e[0m\n"
+echo -e "\n\e[1;35m══ TER: Terminal Environment Installer ══\e[0m\n"
 
 _ter_has_bundle() {
     case " $SELECTED_BUNDLES " in

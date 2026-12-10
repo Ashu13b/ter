@@ -1,6 +1,6 @@
-# 🌟 TER: Termux Custom Environment (v1.5)
+# 🌟 TER: Terminal Environment (v1.5)
 
-TER is a portable, independent Termux environment configuration repository. It installs a modular shell structure, custom keyboard layout, and a modular app-registration system. It works completely standalone or can be integrated with other projects (like NEXUS) via the registry system.
+TER is a portable, modular terminal environment configuration repository (supporting Termux, Native Terminal, and Linux). It installs a modular shell structure, optional Termux keyboard layout, and an app-registration system. It works completely standalone or can be integrated with other projects (like NEXUS) via the registry system.
 
 > [!TIP]
 > For a detailed guide on all custom CLI utilities, usage flags, and offline capabilities, see the [CLI Manual](docs/cli_manual.md). Development context and the project roadmap live in [DEVELOPMENT.md](DEVELOPMENT.md).
