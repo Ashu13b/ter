@@ -133,12 +133,29 @@ _ter_pkg_hint() {
     fi
 }
 
+_ter_nt_api_url() {
+    printf '%s\n' "${TER_NT_API_URL:-${NT_API_URL:-http://127.0.0.1:${NT_API_PORT:-8430}}}"
+}
+
+_ter_nt_token() {
+    if [ -n "${TER_NT_TOKEN:-${NT_API_TOKEN:-}}" ]; then
+        printf '%s\n' "${TER_NT_TOKEN:-${NT_API_TOKEN:-}}"
+    elif [ -r "$HOME/.config/ter/nt_token" ]; then
+        IFS= read -r _tok < "$HOME/.config/ter/nt_token" && printf '%s\n' "$_tok"
+    else
+        return 1
+    fi
+}
+
 _ter_clip_get() {
     if _ter_is_termux && command -v termux-clipboard-get >/dev/null 2>&1; then
         termux-clipboard-get
     elif _ter_is_nt; then
-        # NT loopback API (127.0.0.1:8430) stub; NT side will implement.
-        return 1
+        local tok base
+        tok=$(_ter_nt_token) || return 1
+        base=$(_ter_nt_api_url)
+        command -v curl >/dev/null 2>&1 || return 1
+        curl -fsS --max-time 2 -H "Authorization: Bearer $tok" "$base/device/clipboard"
     elif command -v wl-paste >/dev/null 2>&1; then
         wl-paste
     elif command -v xclip >/dev/null 2>&1; then
@@ -158,14 +175,15 @@ _ter_clip_set() {
     if _ter_is_termux && command -v termux-clipboard-set >/dev/null 2>&1; then
         printf '%s' "$text" | termux-clipboard-set
     elif _ter_is_nt; then
-        # Fallback OSC 52 until NT loopback API endpoint is wired.
-        if command -v base64 >/dev/null 2>&1; then
-            local b64
-            b64=$(printf '%s' "$text" | base64 | tr -d '\r\n')
-            printf '\033]52;c;%s\a' "$b64"
-            return 0
-        fi
-        return 1
+        local tok base payload
+        tok=$(_ter_nt_token) || return 1
+        base=$(_ter_nt_api_url)
+        command -v curl >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 || return 1
+        payload=$(python3 -c 'import json,sys; print(json.dumps({"text": sys.argv[1]}))' "$text") || return 1
+        curl -fsS --max-time 2 -X POST \
+            -H "Authorization: Bearer $tok" \
+            -H "Content-Type: application/json" \
+            -d "$payload" "$base/device/clipboard" >/dev/null
     elif command -v wl-copy >/dev/null 2>&1; then
         printf '%s' "$text" | wl-copy
     elif command -v xclip >/dev/null 2>&1; then
@@ -182,8 +200,11 @@ _ter_open_url() {
     if _ter_is_termux && command -v termux-open-url >/dev/null 2>&1; then
         termux-open-url "$url"
     elif _ter_is_nt; then
-        # NT loopback API / OSC 8 stub; NT side will implement.
-        printf '\033]8;;%s\033\\%s\033]8;;\033\\\n' "$url" "$url"
+        if command -v xdg-open >/dev/null 2>&1; then
+            xdg-open "$url" >/dev/null 2>&1
+        else
+            return 1
+        fi
     elif command -v xdg-open >/dev/null 2>&1; then
         xdg-open "$url" >/dev/null 2>&1 &
     else
@@ -196,8 +217,15 @@ _ter_notify() {
     if _ter_is_termux && command -v termux-notification >/dev/null 2>&1; then
         termux-notification --title "$title" --content "$body"
     elif _ter_is_nt; then
-        # OSC 9 notification stub; NT loopback API can replace this.
-        printf '\033]9;%s: %s\a' "$title" "$body"
+        local tok base payload
+        tok=$(_ter_nt_token) || return 1
+        base=$(_ter_nt_api_url)
+        command -v curl >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 || return 1
+        payload=$(python3 -c 'import json,sys; print(json.dumps({"title": sys.argv[1], "message": sys.argv[2]}))' "$title" "$body") || return 1
+        curl -fsS --max-time 2 -X POST \
+            -H "Authorization: Bearer $tok" \
+            -H "Content-Type: application/json" \
+            -d "$payload" "$base/device/notify" >/dev/null
     elif command -v notify-send >/dev/null 2>&1; then
         notify-send "$title" "$body"
     else
