@@ -1034,7 +1034,7 @@ done
 if [ "$INSTALL_AI" -eq 1 ] && [ -f "$REPO_DIR/extras/install-ai-agents.sh" ]; then
     info "Installing clean AI agent suite (agy, codex, opencode, claude)..."
     bash "$REPO_DIR/extras/install-ai-agents.sh" all || info "AI agent setup finished."
-elif _ter_has_bundle ai && [ "${TER_SKIP_AGY:-0}" != "1" ] && [ "${TER_SKIP_PKG:-0}" != "1" ] && ! command -v agy >/dev/null 2>&1; then
+elif _ter_is_termux && _ter_has_bundle ai && [ "${TER_SKIP_AGY:-0}" != "1" ] && [ "${TER_SKIP_PKG:-0}" != "1" ] && ! command -v agy >/dev/null 2>&1; then
     info "Antigravity CLI (agy) not found; auto-installing standalone Termux port..."
     if [ -f "$REPO_DIR/extras/install-ai-agents.sh" ]; then
         bash "$REPO_DIR/extras/install-ai-agents.sh" agy || warn "agy setup completed with warnings."

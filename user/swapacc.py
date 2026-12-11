@@ -48,8 +48,8 @@ BUILTIN_PLUGINS = {
         "refresh_path": "token.refresh_token",
         "expiry_path": "token.expiry",
         "expiry_unit": "iso",
-        "process_patterns": ["agy.va39"],
-        "quota": {"kind": "agy", "client_binaries": ["$PREFIX/bin/agy.va39"], "prefer_group": "Gemini"},
+        "process_patterns": ["agy", "agy.va39"],
+        "quota": {"kind": "agy", "client_binaries": ["$HOME/.local/bin/agy", "$PREFIX/bin/agy.va39"], "prefer_group": "Gemini"},
     },
     "codex": {
         "name": "codex",
