@@ -749,7 +749,7 @@ if [ -f "$TARGET/user/airlink.py" ]; then
     success "airlink (and url-heal, qr, auth-code) deployed to ~/.local/bin/"
 fi
 
-if { [ "$TER_MODULES" != "core" ] || _ter_has_bundle ai; } && [ -f "$REPO_DIR/extras/opencode-runner.sh" ]; then
+if _ter_is_termux && { [ "$TER_MODULES" != "core" ] || _ter_has_bundle ai; } && [ -f "$REPO_DIR/extras/opencode-runner.sh" ]; then
     mkdir -p "$HOME/.local/bin"
     cp "$REPO_DIR/extras/opencode-runner.sh" "$HOME/.local/bin/opencode"
     chmod +x "$HOME/.local/bin/opencode"
