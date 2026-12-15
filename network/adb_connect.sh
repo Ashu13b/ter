@@ -80,19 +80,43 @@ _adbcon_probe() {
 
 # Print ports in the Wireless Debugging range on $1 that speak the ADB
 # protocol (adbd answers a CNXN with STLS/CNXN/AUTH). Other open ports are
-# dropped here, so each one doesn't cost an adb connect timeout. ~6s on-device.
+# dropped here, so each one doesn't cost an adb connect timeout.
+# Single-threaded non-blocking connects in batches: ~5s on Termux, ~35s on NT,
+# where proot makes every syscall slow and a thread pool took over 4 minutes.
 _adbcon_scan_ports() {
-    timeout 30 python3 -c '
-import socket, struct, sys, concurrent.futures
+    # The limit is only a safety net for a hung scan; it must cover NT's ~35s.
+    timeout "${TER_ADB_SCAN_TIMEOUT:-90}" python3 -c '
+import concurrent.futures, errno, selectors, socket, struct, sys, time
 ip = sys.argv[1]
 payload = b"host::\0"
 cmd = 0x4e584e43
 cnxn = struct.pack("<6I", cmd, 0x01000001, 256 * 1024, len(payload),
                    sum(payload) & 0xffffffff, cmd ^ 0xffffffff) + payload
-def is_open(p):
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.settimeout(0.05)
-        return p if s.connect_ex((ip, p)) == 0 else None
+def open_ports(lo, hi, batch=2000, wait=0.25):
+    found = []
+    for start in range(lo, hi, batch):
+        sel = selectors.DefaultSelector()
+        for p in range(start, min(start + batch, hi)):
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.setblocking(False)
+            if s.connect_ex((ip, p)) in (0, errno.EINPROGRESS, errno.EWOULDBLOCK):
+                sel.register(s, selectors.EVENT_WRITE, p)
+            else:
+                s.close()
+        deadline = time.monotonic() + wait
+        while sel.get_map():
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
+            for key, _ in sel.select(left):
+                if key.fileobj.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR) == 0:
+                    found.append(key.data)
+                sel.unregister(key.fileobj)
+                key.fileobj.close()
+        for key in list(sel.get_map().values()):
+            key.fileobj.close()
+        sel.close()
+    return found
 def is_adb(p):
     try:
         with socket.create_connection((ip, p), timeout=1) as s:
@@ -100,10 +124,11 @@ def is_adb(p):
             return s.recv(4)[:4] in (b"STLS", b"CNXN", b"AUTH")
     except OSError:
         return False
-with concurrent.futures.ThreadPoolExecutor(max_workers=300) as e:
-    open_ports = [p for p in e.map(is_open, range(30000, 50000)) if p]
-    for p, ok in zip(open_ports, e.map(is_adb, open_ports)):
-        if ok: print(p)
+ports = sorted(open_ports(30000, 50000))
+with concurrent.futures.ThreadPoolExecutor(max_workers=16) as e:
+    for p, ok in zip(ports, e.map(is_adb, ports)):
+        if ok:
+            print(p, flush=True)
 ' "$1" 2>/dev/null
 }
 

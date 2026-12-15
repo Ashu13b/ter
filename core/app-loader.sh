@@ -57,5 +57,6 @@ print(f\"{m.get('name', 'unknown')}|{m.get('version', '?')}|{', '.join(m.get('co
 # Silence zsh's completion system trying to auto-register `apps` and hitting
 # `_comps: assignment to invalid subscript range`. Bind it to the no-op completer.
 if [ -n "$ZSH_VERSION" ]; then
-    { autoload -Uz compdef && compdef _default apps alm; } 2>/dev/null
+    # Without compinit (no app ran it, e.g. on NT) compdef fails; that's fine.
+    { autoload -Uz compdef && compdef _default apps alm; } 2>/dev/null || true
 fi

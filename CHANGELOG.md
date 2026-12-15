@@ -66,6 +66,15 @@ All notable changes to TER are documented here.
   even when `TER_PLATFORM` is preset.
 - Native Terminal's verified history (`$NT_HIST`) only recorded Bash commands.
   `platform/nt/nt_history.sh` adds the same logging for Zsh.
+- `adbcon`'s Wireless Debugging port scan timed out on NT: proot made its
+  300-thread scan take over 4 minutes. It now uses batched non-blocking
+  connects (~5s on Termux, ~35s on NT) with a 90s safety limit.
+- `core/app-loader.sh` returned an error under Zsh when no app had run
+  `compinit` (as on NT).
+- `smoke.sh` now passes on NT. Zsh tests no longer run against the real home
+  (NT's `/etc/zsh/zshenv` forces `HOME=/root`, which Zsh reads even with
+  `-f`); stub `apt-get`/`apt`/`sudo` keep any test from installing real
+  packages; and tests of Termux-only install paths run as Termux.
 - `airlink agy` showed no usable QR: agy opened the browser on the same phone
   (it ignores `$BROWSER`, so `xdg-open` and friends are now shadowed), and the
   QR was printed mid-frame, where agy's own redraw covered it. The QR now waits

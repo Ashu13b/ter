@@ -13,9 +13,23 @@ if [ "$SMOKE_PLATFORM" = "termux" ]; then
     SMOKE_PLATFORM_LOADER_CHECK=" && type codext >/dev/null && type fix-termux >/dev/null"
 fi
 FAIL=0
+# NT's /etc/zsh/zshenv exports HOME=/root and zsh reads it even with -f, so a
+# test's HOME=... would be ignored and the test would run against the real
+# home. Tests that set HOME also pass SMOKE_HOME and start their script with
+# this line (a no-op in bash).
+SMOKE_HOME_FIX='if [ -n "${SMOKE_HOME:-}" ]; then HOME=$SMOKE_HOME; export HOME; fi; '
 SMOKE_OUTPUT=$(mktemp "${TMPDIR:-/tmp}/ter-smoke.XXXXXX") || exit 1
+# Safety net: no test may install real packages. On NT/Linux the installer
+# calls apt-get (as root, or via sudo); these stubs log the attempt and fail.
+SMOKE_STUB_BIN=$(mktemp -d "${TMPDIR:-/tmp}/ter-smoke-bin.XXXXXX") || exit 1
+for _stub in apt-get apt sudo; do
+    printf '#!/bin/sh\necho "%s $*" >> "%s/calls.log"\nexit 1\n' "$_stub" "$SMOKE_STUB_BIN" > "$SMOKE_STUB_BIN/$_stub"
+    chmod +x "$SMOKE_STUB_BIN/$_stub"
+done
+unset _stub
+export PATH="$SMOKE_STUB_BIN:$PATH"
 export TER_SKIP_OMZ=1
-trap 'rm -f "$SMOKE_OUTPUT"' EXIT
+trap 'rm -f "$SMOKE_OUTPUT"; rm -rf "$SMOKE_STUB_BIN"' EXIT
 
 fail() {
     echo "  [FAIL] $1"
@@ -66,8 +80,8 @@ check_profile() {
     printf 'MY_NAME=Test User\nTER_REMOTE=srv1\nTER_REMOTE_HOSTS=srv1 srv2\nTER_PROTECTED_APPS=com.example.keep\n' > "$test_home/set/.config/ter/profile.conf"
     for shell in bash zsh; do
         command -v "$shell" >/dev/null 2>&1 || continue
-        if ! HOME="$test_home/fresh" TEST_REPO="$REPO" "$shell" -c 'source "$TEST_REPO/core/01-config.sh"; [ -z "$MY_NAME" ] && [ -z "$TNL_REMOTE" ] && [ -z "$TER_PROTECTED_APPS" ]' \
-            || ! HOME="$test_home/set" TEST_REPO="$REPO" "$shell" -c 'source "$TEST_REPO/core/01-config.sh"; [ "$MY_NAME" = "Test User" ] && [ "$TNL_REMOTE" = srv1 ] && [ "$TER_REMOTE_HOSTS" = "srv1 srv2" ]'; then
+        if ! HOME="$test_home/fresh" SMOKE_HOME="$test_home/fresh" TEST_REPO="$REPO" "$shell" -c "$SMOKE_HOME_FIX"'source "$TEST_REPO/core/01-config.sh"; [ -z "$MY_NAME" ] && [ -z "$TNL_REMOTE" ] && [ -z "$TER_PROTECTED_APPS" ]' \
+            || ! HOME="$test_home/set" SMOKE_HOME="$test_home/set" TEST_REPO="$REPO" "$shell" -c "$SMOKE_HOME_FIX"'source "$TEST_REPO/core/01-config.sh"; [ "$MY_NAME" = "Test User" ] && [ "$TNL_REMOTE" = srv1 ] && [ "$TER_REMOTE_HOSTS" = "srv1 srv2" ]'; then
             fail "profile loading ($shell)"
             rm -rf "$test_home"
             return
@@ -89,7 +103,7 @@ check_profile_transfer() {
     for shell in bash zsh; do
         command -v "$shell" >/dev/null 2>&1 || continue
         test_home=$(mktemp -d "${TMPDIR:-/tmp}/ter-pt.XXXXXX") || { fail "could not create profile transfer directory"; return; }
-        if HOME="$test_home" TEST_REPO="$REPO" TER_SKIP_RELOAD=1 "$shell" -c '
+        if HOME="$test_home" SMOKE_HOME="$test_home" TEST_REPO="$REPO" TER_SKIP_RELOAD=1 "$shell" -c "$SMOKE_HOME_FIX"'
             source "$TEST_REPO/core/01-config.sh"
             source "$TEST_REPO/user/ter_cmd.sh"
             a="$HOME/old/.config/ter"; mkdir -p "$a" "$HOME/out" "$HOME/.config/ter" "$HOME/.termux"
@@ -174,9 +188,9 @@ check_isolated_install() {
                 'source "$HOME/.bashrc"; type ter >/dev/null && type apps >/dev/null && type swapacc >/dev/null && type airlink >/dev/null && type url-heal >/dev/null && type qr >/dev/null && type auth-code >/dev/null && type opencode >/dev/null'"$SMOKE_PLATFORM_LOADER_CHECK" \
                 || loader_rc=1
         else
-            HOME="$test_home" TMUX=ter-smoke TER_LOADED=1 TER_LOADED_PID=1 \
+            HOME="$test_home" SMOKE_HOME="$test_home" TMUX=ter-smoke TER_LOADED=1 TER_LOADED_PID=1 \
                 zsh -f -c \
-                'source "$HOME/.zshrc"; type ter >/dev/null && type apps >/dev/null && type swapacc >/dev/null && type airlink >/dev/null && type url-heal >/dev/null && type qr >/dev/null && type auth-code >/dev/null && type opencode >/dev/null'"$SMOKE_PLATFORM_LOADER_CHECK" \
+                "$SMOKE_HOME_FIX"'source "$HOME/.zshrc"; type ter >/dev/null && type apps >/dev/null && type swapacc >/dev/null && type airlink >/dev/null && type url-heal >/dev/null && type qr >/dev/null && type auth-code >/dev/null && type opencode >/dev/null'"$SMOKE_PLATFORM_LOADER_CHECK" \
                 || loader_rc=1
         fi
     done
@@ -199,9 +213,11 @@ check_isolated_install() {
     printf '%s\n' '# rollback marker' >> "$test_home/.shell.d/core/00-style.sh"
     printf '%s\n' '/previous/repository' > "$test_home/.shell.d/.ter-repo"
     printf '%s\n' '{"previous":true}' > "$test_home/.shell.d/manifest.json"
+    # The failure is injected through the Termux-only termux.properties copy.
+    mkdir -p "$test_home/.termux"
     rm -f "$test_home/.termux/termux.properties"
     ln -s /dev/full "$test_home/.termux/termux.properties"
-    if HOME="$test_home" TER_SKIP_PKG=1 TER_SKIP_MOTD=1 TER_SKIP_RELOAD=1 TER_SKIP_HOOK=1 \
+    if HOME="$test_home" TER_PLATFORM=termux TER_SKIP_PKG=1 TER_SKIP_MOTD=1 TER_SKIP_RELOAD=1 TER_SKIP_HOOK=1 \
         bash "$REPO/install.sh" >/dev/null 2>&1 \
         || ! grep -q '# rollback marker' "$test_home/.shell.d/core/00-style.sh" \
         || [ "$(cat "$test_home/.shell.d/.ter-repo")" != "/previous/repository" ] \
@@ -233,7 +249,7 @@ check_zsh_setup() {
         git -C "$base/$repo.git" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
     done
     run_zsh_install() {
-        HOME="$1" TER_SKIP_OMZ=0 TER_OMZ_GIT_BASE="$2" TER_SKIP_PKG=1 TER_SKIP_MOTD=1 TER_SKIP_RELOAD=1 TER_SKIP_HOOK=1 \
+        HOME="$1" TER_PLATFORM=termux TER_SKIP_OMZ=0 TER_OMZ_GIT_BASE="$2" TER_SKIP_PKG=1 TER_SKIP_MOTD=1 TER_SKIP_RELOAD=1 TER_SKIP_HOOK=1 \
             bash "$REPO/install.sh" >/dev/null 2>&1
     }
 
@@ -336,7 +352,7 @@ check_tmux_opt_in() {
     for shell in bash zsh; do
         command -v "$shell" >/dev/null 2>&1 || continue
         mkdir -p "$test_home/theme-$shell"
-        if HOME="$test_home/theme-$shell" TEST_REPO="$REPO" "$shell" $([ "$shell" = bash ] && echo --noprofile --norc || echo -f) -c '
+        if HOME="$test_home/theme-$shell" SMOKE_HOME="$test_home/theme-$shell" TEST_REPO="$REPO" "$shell" $([ "$shell" = bash ] && echo --noprofile --norc || echo -f) -c "$SMOKE_HOME_FIX"'
             source "$TEST_REPO/core/01-config.sh"
             source "$TEST_REPO/core/tmux_setup.sh"
             source "$TEST_REPO/user/ter_cmd.sh"
@@ -382,7 +398,7 @@ check_optional_defaults() {
         pkg() { echo "$*" >> "$TEST_HOME/pkg.log"; case "$*" in *" neovim "*) [ "${PKG_FAIL_STANDARD:-0}" != "1" ] ;; esac; }
         dpkg() { return 1; }
         export -f pkg dpkg
-        run() { HOME="$TEST_HOME" TER_SKIP_AGY=1 TER_SKIP_MOTD=1 TER_SKIP_RELOAD=1 TER_SKIP_HOOK=1 bash "$TEST_REPO/install.sh" "$@" >/dev/null 2>&1; }
+        run() { HOME="$TEST_HOME" TER_PLATFORM=termux TER_SKIP_AGY=1 TER_SKIP_MOTD=1 TER_SKIP_RELOAD=1 TER_SKIP_HOOK=1 bash "$TEST_REPO/install.sh" "$@" >/dev/null 2>&1; }
         run --minimal || exit 1
         grep -qw android-tools "$TEST_HOME/pkg.log" && grep -qw rsync "$TEST_HOME/pkg.log" || exit 1
         ! grep -qw neovim "$TEST_HOME/pkg.log" || exit 1
@@ -409,7 +425,7 @@ check_optional_defaults() {
         pkg() { echo "$*" >> "$TEST_HOME/pkg.log"; }
         dpkg() { return 1; }
         export -f pkg dpkg
-        run() { HOME="$TEST_HOME" TER_MENU_INPUT="$TEST_HOME/answers" TER_MENU_OUTPUT=/dev/null TER_SKIP_AGY=1 TER_SKIP_MOTD=1 TER_SKIP_RELOAD=1 TER_SKIP_HOOK=1 bash "$TEST_REPO/install.sh" "$@" >/dev/null 2>&1; }
+        run() { HOME="$TEST_HOME" TER_PLATFORM=termux TER_MENU_INPUT="$TEST_HOME/answers" TER_MENU_OUTPUT=/dev/null TER_SKIP_AGY=1 TER_SKIP_MOTD=1 TER_SKIP_RELOAD=1 TER_SKIP_HOOK=1 bash "$TEST_REPO/install.sh" "$@" >/dev/null 2>&1; }
         conf="$TEST_HOME/.config/ter/bundles.conf"
         printf "x\ny\nn\nc\nn\ny\ns\n" > "$TEST_HOME/answers"
         run --choose || exit 1
@@ -457,7 +473,7 @@ check_package_failure() {
     if TEST_HOME="$test_home" TEST_REPO="$REPO" bash --noprofile --norc -c '
         pkg() { return 1; }
         export -f pkg
-        HOME="$TEST_HOME" TER_SKIP_MOTD=1 TER_SKIP_RELOAD=1 TER_SKIP_HOOK=1 bash "$TEST_REPO/install.sh" >/dev/null 2>&1
+        HOME="$TEST_HOME" TER_PLATFORM=termux TER_SKIP_MOTD=1 TER_SKIP_RELOAD=1 TER_SKIP_HOOK=1 bash "$TEST_REPO/install.sh" >/dev/null 2>&1
     '; then
         fail "required package failure propagation"
     else
@@ -732,6 +748,9 @@ check_codext_scope() {
 
 check_tab_title() {
     local test_home
+    # Titles are off by default on NT/Linux; the formatting tests below need
+    # them on. The gating tests further down set TER_TAB_TITLE themselves.
+    local TER_TAB_TITLE=1
     # shellcheck disable=SC1090
     source "$REPO/user/tab_title.sh"
     test_home=$(mktemp -d "${TMPDIR:-/tmp}/ter-title.XXXXXX") || { fail "could not create tab_title test directory"; return; }
@@ -1614,7 +1633,7 @@ check_shell_ux() {
             > "$plug/zsh-autosuggestions/zsh-autosuggestions.zsh"
         printf '%s\n' 'ZSH_HIGHLIGHT_VERSION=fake' 'print -r -- HL_LOADED >> "$HOME/loads"' \
             > "$plug/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
-        printf '%s\n' ". '$REPO/core/00-platform.sh'" ". '$REPO/core/shell_ux.sh'" > "$test_dir/zdot/.zshrc"
+        printf '%s\n' "export HOME='$test_dir/home'" ". '$REPO/core/00-platform.sh'" ". '$REPO/core/shell_ux.sh'" > "$test_dir/zdot/.zshrc"
         printf 'true\ntrue\nexit\n' | env -u ZSH -u ZSH_CUSTOM -u ZSH_HIGHLIGHT_VERSION HOME="$test_dir/home" \
             ZDOTDIR="$test_dir/zdot" TER_PLATFORM=linux zsh -i >/dev/null 2>&1
         out=$(tr '\n' ' ' < "$test_dir/home/loads" 2>/dev/null)
@@ -1641,7 +1660,7 @@ check_platform_modules() {
             nt)     want="_ter_nt_hist_precmd" ;;
             linux)  want="" ;;
         esac
-        out=$(HOME="$test_home" TER_PLATFORM="$p" TER_PLATFORM_DIR="$REPO/platform" zsh -f -c '
+        out=$(HOME="$test_home" SMOKE_HOME="$test_home" TER_PLATFORM="$p" TER_PLATFORM_DIR="$REPO/platform" zsh -f -c "$SMOKE_HOME_FIX"'
             for dir in core network user; do
                 for f in "$1"/$dir/*.sh; do source "$f" >/dev/null 2>&1; done
             done
