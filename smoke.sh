@@ -1590,6 +1590,43 @@ print('OK')
     echo "  [ ok ] airlink suite operations"
 }
 
+check_shell_ux() {
+    local test_dir out
+    test_dir=$(mktemp -d "${TMPDIR:-/tmp}/ter-ux.XXXXXX") || { fail "could not create shell UX test dir"; return; }
+    mkdir -p "$test_dir/ws/proj-alpha" "$test_dir/home"
+
+    out=$(env -u CDPATH HOME="$test_dir/home" TER_PLATFORM=linux TER_WORKSPACE_DIR="$test_dir/ws" \
+        bash --noprofile --norc -c '
+            . "$1/core/00-platform.sh"; . "$1/core/shell_ux.sh"
+            cd / && cd proj-alpha >/dev/null && printf "%s|" "${PWD##*/}"
+            bash -c "printf %s \${CDPATH:-unexported}"; printf "|"
+            CDPATH=/keep; . "$1/core/shell_ux.sh"; printf "%s\n" "$CDPATH"
+        ' _ "$REPO" 2>&1)
+    if [ "$out" != "proj-alpha|unexported|/keep" ]; then
+        fail "shell UX CDPATH (got: $out)"
+        rm -rf "$test_dir"; return
+    fi
+
+    if command -v zsh >/dev/null 2>&1; then
+        local plug="$test_dir/home/.oh-my-zsh/custom/plugins"
+        mkdir -p "$plug/zsh-autosuggestions" "$plug/zsh-syntax-highlighting" "$test_dir/zdot"
+        printf '%s\n' '_zsh_autosuggest_start() { :; }' 'print -r -- SUGG_LOADED >> "$HOME/loads"' \
+            > "$plug/zsh-autosuggestions/zsh-autosuggestions.zsh"
+        printf '%s\n' 'ZSH_HIGHLIGHT_VERSION=fake' 'print -r -- HL_LOADED >> "$HOME/loads"' \
+            > "$plug/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
+        printf '%s\n' ". '$REPO/core/00-platform.sh'" ". '$REPO/core/shell_ux.sh'" > "$test_dir/zdot/.zshrc"
+        printf 'true\ntrue\nexit\n' | env -u ZSH -u ZSH_CUSTOM -u ZSH_HIGHLIGHT_VERSION HOME="$test_dir/home" \
+            ZDOTDIR="$test_dir/zdot" TER_PLATFORM=linux zsh -i >/dev/null 2>&1
+        out=$(tr '\n' ' ' < "$test_dir/home/loads" 2>/dev/null)
+        if [ "$out" != "SUGG_LOADED HL_LOADED " ]; then
+            fail "shell UX zsh plugins load once (got: $out)"
+            rm -rf "$test_dir"; return
+        fi
+    fi
+    echo "  [ ok ] shell UX: workspace CDPATH, zsh plugins load once"
+    rm -rf "$test_dir"
+}
+
 # Each platform must load its own platform/<name>/ modules and nothing else.
 check_platform_modules() {
     local p out want test_home probes="_ter_nt_hist_precmd codext fix-termux _ter_cmd_shortcut"
@@ -1726,6 +1763,7 @@ check_adb_validation
 check_net_heal
 check_codext_scope
 check_tab_title
+check_shell_ux
 check_platform_modules
 check_nt_platform
 check_swapacc

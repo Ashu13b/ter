@@ -43,6 +43,10 @@ All notable changes to TER are documented here.
   other platforms they print "Termux only" and are hidden from `ter help`.
   `ter wizard` and `ter snapshot` skip their Termux storage and
   `termux-info` steps elsewhere.
+- `core/shell_ux.sh`: `cd <project>` jumps into any workspace folder from
+  anywhere (CDPATH from the platform's workspace dir, not exported), and Zsh
+  loads autosuggestions and syntax highlighting at the first prompt when no
+  rc file did. NT gets both for the first time; Termux is unchanged.
 
 ### Removed
 - `ter sync`, `user/opencode.sh` (use the installed `opencode` launcher),
