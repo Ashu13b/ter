@@ -42,6 +42,16 @@ All notable changes to TER are documented here.
 - `agy-account` and `ter agy` (use `swapacc agy` or `ter account agy`).
 
 ### Fixed
+- Native Terminal: notifications and clipboard failed because TER never found
+  NT's device API token and port. They are now read from
+  `/etc/native-terminal/`, like NT's own `phone` CLI, and clipboard reads
+  return the text instead of the raw JSON reply.
+- Native Terminal fakes `SSH_CONNECTION` in every local shell, so TER treated
+  local NT shells as SSH sessions and never set `LC_TER_CLIENT`. The new
+  `_ter_in_ssh` check ignores that fake value, and `LC_TER_CLIENT` is now set
+  even when `TER_PLATFORM` is preset.
+- Native Terminal's verified history (`$NT_HIST`) only recorded Bash commands.
+  `core/nt_history.sh` adds the same logging for Zsh.
 - `airlink agy` showed no usable QR: agy opened the browser on the same phone
   (it ignores `$BROWSER`, so `xdg-open` and friends are now shadowed), and the
   QR was printed mid-frame, where agy's own redraw covered it. The QR now waits

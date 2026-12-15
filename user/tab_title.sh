@@ -9,12 +9,24 @@
 # On Native Terminal (NT), plain Linux, or SSH sessions from NT/unknown clients
 # they stay off unless explicitly enabled with TER_TAB_TITLE=1.
 # Override: TER_TAB_TITLE=1 (force on) | TER_TAB_TITLE=0 (force off).
+
+# Fallback for hosts that deploy this file without core/00-platform.sh (e.g. ubu).
+if ! type _ter_in_ssh >/dev/null 2>&1; then
+    _ter_in_ssh() {
+        [ -n "${SSH_CLIENT:-}" ] && return 0
+        case "${SSH_CONNECTION:-}" in
+            ""|"127.0.0.1 1 127.0.0.1 1") return 1 ;;
+        esac
+        return 0
+    }
+fi
+
 _ter_tab_title_enabled() {
     case "${TER_TAB_TITLE:-}" in
         0|off|OFF|false|FALSE|no|NO) return 1 ;;
         1|on|ON|true|TRUE|yes|YES)   return 0 ;;
     esac
-    if [ -n "${SSH_CONNECTION:-}" ] || [ -n "${SSH_CLIENT:-}" ]; then
+    if _ter_in_ssh; then
         case "${LC_TER_CLIENT:-}" in
             termux) return 0 ;;
             *)      return 1 ;;
@@ -147,7 +159,7 @@ _ter_icon_for_env() {
 
 # ── Host / Node Identity ──
 _ter_where() {
-    if [ -n "${SSH_CONNECTION:-}" ] || [ -n "${SSH_CLIENT:-}" ]; then
+    if _ter_in_ssh; then
         local remote_h="${HOSTNAME:-}"
         [ -z "$remote_h" ] && remote_h=$(hostname -s 2>/dev/null || uname -n 2>/dev/null || echo "remote")
         remote_h="${remote_h%%.*}"

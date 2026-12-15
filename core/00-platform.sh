@@ -16,30 +16,40 @@ _ter_has_nt_env() {
     fi
 }
 
+# True inside an incoming SSH session. NT's /etc/profile.d fakes
+# SSH_CONNECTION="127.0.0.1 1 127.0.0.1 1" in every local shell; a real sshd
+# login always sets SSH_CLIENT too, so that fake value alone is not SSH.
+_ter_in_ssh() {
+    [ -n "${SSH_CLIENT:-}" ] && return 0
+    case "${SSH_CONNECTION:-}" in
+        ""|"127.0.0.1 1 127.0.0.1 1") return 1 ;;
+    esac
+    return 0
+}
+
 _ter_detect_platform() {
     case "${TER_PLATFORM:-}" in
-        termux|nt|linux)
-            export TER_PLATFORM
-            return 0
-            ;;
-    esac
-    case "${PREFIX:-}" in
-        /data/data/com.termux*)
-            TER_PLATFORM="termux"
-            ;;
+        termux|nt|linux) ;;
         *)
-            if [ -d "/data/data/com.termux" ]; then
-                TER_PLATFORM="termux"
-            elif [ -d "/opt/native-terminal" ] || _ter_has_nt_env; then
-                TER_PLATFORM="nt"
-            else
-                TER_PLATFORM="linux"
-            fi
+            case "${PREFIX:-}" in
+                /data/data/com.termux*)
+                    TER_PLATFORM="termux"
+                    ;;
+                *)
+                    if [ -d "/data/data/com.termux" ]; then
+                        TER_PLATFORM="termux"
+                    elif [ -d "/opt/native-terminal" ] || _ter_has_nt_env; then
+                        TER_PLATFORM="nt"
+                    else
+                        TER_PLATFORM="linux"
+                    fi
+                    ;;
+            esac
             ;;
     esac
     export TER_PLATFORM
     # Propagate the originating client to SSH hosts (OpenSSH accepts LC_* by default).
-    if [ -z "${SSH_CONNECTION:-}" ] && [ -z "${SSH_CLIENT:-}" ]; then
+    if ! _ter_in_ssh; then
         LC_TER_CLIENT="$TER_PLATFORM"
         export LC_TER_CLIENT
     fi
@@ -138,18 +148,30 @@ _ter_pkg_hint() {
     fi
 }
 
+# NT publishes its device API port and bearer token under /etc/native-terminal
+# (the same files its own `phone` CLI reads). TER_NT_ETC overrides it for tests.
 _ter_nt_api_url() {
-    printf '%s\n' "${TER_NT_API_URL:-${NT_API_URL:-http://127.0.0.1:${NT_API_PORT:-8430}}}"
+    local port="${NT_API_PORT:-}" etc="${TER_NT_ETC:-/etc/native-terminal}"
+    if [ -z "$port" ] && [ -r "$etc/diagnostic_port" ]; then
+        IFS= read -r port < "$etc/diagnostic_port"
+        case "$port" in ''|*[!0-9]*) port="" ;; esac
+    fi
+    printf '%s\n' "${TER_NT_API_URL:-${NT_API_URL:-http://127.0.0.1:${port:-8430}}}"
 }
 
 _ter_nt_token() {
+    local tok="" f etc="${TER_NT_ETC:-/etc/native-terminal}"
     if [ -n "${TER_NT_TOKEN:-${NT_API_TOKEN:-}}" ]; then
         printf '%s\n' "${TER_NT_TOKEN:-${NT_API_TOKEN:-}}"
-    elif [ -r "$HOME/.config/ter/nt_token" ]; then
-        IFS= read -r _tok < "$HOME/.config/ter/nt_token" && printf '%s\n' "$_tok"
-    else
-        return 1
+        return 0
     fi
+    for f in "$HOME/.config/ter/nt_token" "$etc/device_token"; do
+        [ -r "$f" ] || continue
+        IFS= read -r tok < "$f"
+        tok="${tok%$'\r'}"
+        [ -n "$tok" ] && { printf '%s\n' "$tok"; return 0; }
+    done
+    return 1
 }
 
 _ter_clip_get() {
@@ -159,8 +181,10 @@ _ter_clip_get() {
         local tok base
         tok=$(_ter_nt_token) || return 1
         base=$(_ter_nt_api_url)
-        command -v curl >/dev/null 2>&1 || return 1
-        curl -fsS --max-time 2 -H "Authorization: Bearer $tok" "$base/device/clipboard"
+        command -v curl >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 || return 1
+        # The API answers {"status":"ok","text":"..."}; print only the text.
+        curl -fsS --max-time 2 -H "Authorization: Bearer $tok" "$base/device/clipboard" \
+            | python3 -c 'import json,sys; sys.stdout.write(json.load(sys.stdin).get("text") or "")'
     elif command -v wl-paste >/dev/null 2>&1; then
         wl-paste
     elif command -v xclip >/dev/null 2>&1; then

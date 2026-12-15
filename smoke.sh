@@ -1582,6 +1582,59 @@ print('OK')
     echo "  [ ok ] airlink suite operations"
 }
 
+check_nt_platform() {
+    local test_dir out
+    test_dir=$(mktemp -d "${TMPDIR:-/tmp}/ter-nt.XXXXXX") || { fail "could not create nt test dir"; return; }
+    mkdir -p "$test_dir/etc" "$test_dir/home" "$test_dir/bin" "$test_dir/zdot"
+    printf 'nt-secret\r\n' > "$test_dir/etc/device_token"
+    printf '9431\n' > "$test_dir/etc/diagnostic_port"
+    # Fake curl: answers the clipboard GET the way NT's device API does.
+    printf '%s\n' '#!/bin/sh' 'printf "%s" "{\"status\":\"ok\",\"text\":\"pasted\"}"' > "$test_dir/bin/curl"
+    chmod +x "$test_dir/bin/curl"
+
+    out=$(env -u NT_API_PORT -u NT_API_URL -u NT_API_TOKEN -u TER_NT_TOKEN -u TER_NT_API_URL \
+        HOME="$test_dir/home" TER_NT_ETC="$test_dir/etc" TER_PLATFORM=nt PATH="$test_dir/bin:$PATH" \
+        bash --noprofile --norc -c '
+            . "$1"
+            printf "%s|%s|" "$(_ter_nt_token)" "$(_ter_nt_api_url)"
+            printf "%s|" "$(_ter_clip_get)"
+            printf "%s\n" "$(NT_API_TOKEN=env-tok _ter_nt_token)"
+        ' _ "$REPO/core/00-platform.sh" 2>&1)
+    if [ "$out" != "nt-secret|http://127.0.0.1:9431|pasted|env-tok" ]; then
+        fail "nt API token/port/clipboard discovery (got: $out)"
+        rm -rf "$test_dir"; return
+    fi
+
+    out=$(bash --noprofile --norc -c '
+        . "$1"
+        r() { if _ter_in_ssh; then printf ssh; else printf local; fi; printf " "; }
+        (unset SSH_CLIENT SSH_CONNECTION; r)
+        (unset SSH_CLIENT; SSH_CONNECTION="127.0.0.1 1 127.0.0.1 1" r)
+        (SSH_CLIENT="127.0.0.1 39872 8023" SSH_CONNECTION="127.0.0.1 1 127.0.0.1 1" r)
+        (unset SSH_CLIENT; SSH_CONNECTION="10.0.0.2 5000 10.0.0.1 22" r)
+        unset SSH_CLIENT LC_TER_CLIENT; SSH_CONNECTION="127.0.0.1 1 127.0.0.1 1" TER_PLATFORM=nt
+        _ter_detect_platform; printf "%s\n" "$LC_TER_CLIENT"
+    ' _ "$REPO/core/00-platform.sh" 2>&1)
+    if [ "$out" != "local local ssh ssh nt" ]; then
+        fail "_ter_in_ssh / NT fake SSH_CONNECTION handling (got: $out)"
+        rm -rf "$test_dir"; return
+    fi
+
+    if command -v zsh >/dev/null 2>&1; then
+        printf '%s\n' ". '$REPO/core/00-platform.sh'" ". '$REPO/core/nt_history.sh'" > "$test_dir/zdot/.zshrc"
+        printf '(exit 7)\necho hi >/dev/null\nexit\n' \
+            | ZDOTDIR="$test_dir/zdot" TER_PLATFORM=nt NT_HIST="$test_dir/logs/hist" zsh -i >/dev/null 2>&1
+        out=$(cat "$test_dir/logs/hist" 2>/dev/null)
+        if [ "$out" != "$(printf '7\t(exit 7)\n0\techo hi >/dev/null')" ]; then
+            fail "nt verified history under zsh (got: $out)"
+            rm -rf "$test_dir"; return
+        fi
+    fi
+
+    echo "  [ ok ] nt platform: API discovery, fake SSH env, zsh history"
+    rm -rf "$test_dir"
+}
+
 check_ai_diagnostics() {
     local diag_output
     diag_output=$(REPO="$REPO" TER_REPO_DIR="$REPO" bash -c 'source "'$REPO'/user/ter_cmd.sh"; ter diagnose ai' 2>/dev/null)
@@ -1606,6 +1659,7 @@ check_adb_validation
 check_net_heal
 check_codext_scope
 check_tab_title
+check_nt_platform
 check_swapacc
 check_airlink
 check_ai_diagnostics
