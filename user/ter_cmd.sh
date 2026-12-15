@@ -534,7 +534,10 @@ EOF
             if [ -n "$codex_bin" ] && [ -x "$codex_bin" ]; then
                 local codex_fix="codext wrapper available"
                 local codex_warn=""
-                if ! command -v tinyproxy >/dev/null 2>&1; then
+                if ! type codext >/dev/null 2>&1; then
+                    # codext is a Termux-only workaround (platform/termux/).
+                    codex_fix="native"
+                elif ! command -v tinyproxy >/dev/null 2>&1; then
                     codex_warn=" (tinyproxy missing; run 'pkg install tinyproxy' for codext)"
                 elif [ -n "${PREFIX:-}" ] && [ ! -r "$PREFIX/etc/tls/cert.pem" ]; then
                     codex_warn=" (ca-certificates missing; run 'pkg install ca-certificates')"

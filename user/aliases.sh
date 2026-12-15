@@ -36,14 +36,6 @@ get_lan_ip() {
 # (NEXUS commands like watch/portal are provided by ~/.shell.d/apps/nexus/aliases.sh)
 
 # ── Fix/Kill ──
-unalias fix-termux 2>/dev/null
-fix-termux() {
-    if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
-        echo "Usage: fix-termux  Reload Termux settings and reset the terminal"
-        return 0
-    fi
-    _ter_reload_settings && reset
-}
 # unstuck: clear leaked xterm mouse-tracking after a dead SSH/tailscale/vim
 # session leaves Termux echoing `65;39;38M`-style garbage on every touch.
 alias unstuck='printf "\e[?1000l\e[?1002l\e[?1003l\e[?1006l"'

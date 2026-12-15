@@ -4,7 +4,14 @@
 set -u
 
 REPO="$(cd "$(dirname "$0")" && pwd)"
-EXPECT="re cls scan adbcon optimize tabname apps ter dvop adb-apk codext app swapacc airlink url-heal qr auth-code myip mylan mydata mypub rsyn"
+EXPECT="re cls scan adbcon optimize tabname apps ter dvop adb-apk app swapacc airlink url-heal qr auth-code myip mylan mydata mypub rsyn"
+# Commands from platform/<name>/ exist only on that platform.
+SMOKE_PLATFORM=$(bash --noprofile --norc -c '. "$1/core/00-platform.sh"; printf %s "$TER_PLATFORM"' _ "$REPO")
+SMOKE_PLATFORM_LOADER_CHECK=""
+if [ "$SMOKE_PLATFORM" = "termux" ]; then
+    EXPECT="$EXPECT codext fix-termux"
+    SMOKE_PLATFORM_LOADER_CHECK=" && type codext >/dev/null && type fix-termux >/dev/null"
+fi
 FAIL=0
 SMOKE_OUTPUT=$(mktemp "${TMPDIR:-/tmp}/ter-smoke.XXXXXX") || exit 1
 export TER_SKIP_OMZ=1
@@ -164,12 +171,12 @@ check_isolated_install() {
         if [ "$shell" = "bash" ]; then
             HOME="$test_home" TMUX=ter-smoke TER_LOADED=1 TER_LOADED_PID=1 \
                 bash --noprofile --norc -c \
-                'source "$HOME/.bashrc"; type ter >/dev/null && type apps >/dev/null && type codext >/dev/null && type swapacc >/dev/null && type airlink >/dev/null && type url-heal >/dev/null && type qr >/dev/null && type auth-code >/dev/null && type opencode >/dev/null' \
+                'source "$HOME/.bashrc"; type ter >/dev/null && type apps >/dev/null && type swapacc >/dev/null && type airlink >/dev/null && type url-heal >/dev/null && type qr >/dev/null && type auth-code >/dev/null && type opencode >/dev/null'"$SMOKE_PLATFORM_LOADER_CHECK" \
                 || loader_rc=1
         else
             HOME="$test_home" TMUX=ter-smoke TER_LOADED=1 TER_LOADED_PID=1 \
                 zsh -f -c \
-                'source "$HOME/.zshrc"; type ter >/dev/null && type apps >/dev/null && type codext >/dev/null && type swapacc >/dev/null && type airlink >/dev/null && type url-heal >/dev/null && type qr >/dev/null && type auth-code >/dev/null && type opencode >/dev/null' \
+                'source "$HOME/.zshrc"; type ter >/dev/null && type apps >/dev/null && type swapacc >/dev/null && type airlink >/dev/null && type url-heal >/dev/null && type qr >/dev/null && type auth-code >/dev/null && type opencode >/dev/null'"$SMOKE_PLATFORM_LOADER_CHECK" \
                 || loader_rc=1
         fi
     done
@@ -687,7 +694,7 @@ check_net_heal() {
 check_codext_scope() {
     local test_home
     # shellcheck disable=SC1090
-    source "$REPO/user/codex-network-fix.sh"
+    source "$REPO/platform/termux/codext.sh"
     test_home=$(mktemp -d "${TMPDIR:-/tmp}/ter-codext.XXXXXX") || { fail "could not create codext test directory"; return; }
     printf '%s\n' 'Port 8888' > "$test_home/tinyproxy.conf"
     printf '%s\n' '#!/bin/sh' 'exit 0' > "$test_home/codex"
@@ -709,7 +716,7 @@ check_codext_scope() {
         bash --noprofile --norc -c '
             before_http=${HTTP_PROXY-__unset__}
             before_ssl=${SSL_CERT_FILE-__unset__}
-            source "$TER_SOURCE/user/codex-network-fix.sh"
+            source "$TER_SOURCE/platform/termux/codext.sh"
             tinyproxy() { return 0; }
             _codext_proxy_ready() { return 0; }
             codext || exit 1
@@ -1585,7 +1592,7 @@ print('OK')
 
 # Each platform must load its own platform/<name>/ modules and nothing else.
 check_platform_modules() {
-    local p out want test_home probes="_ter_nt_hist_precmd"
+    local p out want test_home probes="_ter_nt_hist_precmd codext fix-termux"
     if ! command -v zsh >/dev/null 2>&1; then
         echo "  [skip] platform module isolation (zsh not installed)"
         return
@@ -1593,7 +1600,7 @@ check_platform_modules() {
     test_home=$(mktemp -d "${TMPDIR:-/tmp}/ter-plat.XXXXXX") || { fail "could not create platform test home"; return; }
     for p in termux nt linux; do
         case "$p" in
-            termux) want="" ;;
+            termux) want="codext fix-termux" ;;
             nt)     want="_ter_nt_hist_precmd" ;;
             linux)  want="" ;;
         esac

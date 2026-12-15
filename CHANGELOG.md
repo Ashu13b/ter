@@ -36,6 +36,9 @@ All notable changes to TER are documented here.
 - `platform/<termux|nt|linux>/` holds modules for a single platform.
   `core/zz-platform.sh` loads only the current platform's directory, so the
   rc loader is unchanged. NT's Zsh history hook moved to `platform/nt/`.
+- `codext` and `fix-termux` moved to `platform/termux/` and no longer load on
+  NT or plain Linux. `ter doctor` reports codex as native there, and the
+  startup `optimize status` line is skipped where `adb` is not installed.
 
 ### Removed
 - `ter sync`, `user/opencode.sh` (use the installed `opencode` launcher),

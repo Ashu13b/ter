@@ -7,7 +7,8 @@
 if [ -t 1 ] && [ -z "$TER_STATUS_PRINTED" ]; then
     export TER_STATUS_PRINTED=1
     type _ter_load_startup_config >/dev/null 2>&1 && _ter_load_startup_config
-    if [ "$OPTIMIZE_STATUS" != "false" ]; then
+    # The status probes a device over ADB; skip it where adb is not installed.
+    if [ "$OPTIMIZE_STATUS" != "false" ] && _ter_has_android_tools; then
         optimize status
     fi
     # Self-check: surface a silently broken deployment instead of failing quiet.

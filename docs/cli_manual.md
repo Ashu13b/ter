@@ -20,7 +20,7 @@ Welcome to the command line interface guide for the unified **TER OS** Termux en
 | `scan` | Security | Local subnet device discoverer, plain-text protocol sniffer, and vulnerability scanner | `scan -h` |
 | `alm` | Utility | Interactive shell alias manager (list, add, edit, reload) | `alm -h` / `alm --help` |
 | `apps` | Registry | Termux plug-in app registry loader and manifest visualizer | `apps -h` |
-| `codext` | AI / Network | OpenAI Codex launcher with auto-tinyproxy and Termux TLS cert fixes | `codext --help` |
+| `codext` | AI / Network | OpenAI Codex launcher with auto-tinyproxy and Termux TLS cert fixes (Termux only) | `codext --help` |
 | `opencode` | AI / Environment | OpenCode CLI launcher with Termux glibc bridge and title guard | `opencode --help` |
 | `swapacc` | AI / Account | Plugin-based multi-CLI account switcher (`agy`, `codex`, `claude`, `opencode`, + custom JSON plugins) | `swapacc -h` |
 | `airlink` | AI / Auth | Generalized cross-device auth bridge, mobile gateway/relay, `127.0.0.1` callback replay & URL toolkit | `airlink -h` |

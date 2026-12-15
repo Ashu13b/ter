@@ -64,7 +64,7 @@ All modular scripts are automatically sourced on terminal startup. They are orga
       * `-r`                   Reinstall (keep app data)
       * `-f, --force`, `-y`    Skip confirmation prompt
 
-* **`codex-network-fix.sh`**: Defines `codext` command launcher:
+* **`platform/termux/codext.sh`** (Termux only): Defines `codext` command launcher:
   * Auto-starts local `tinyproxy` (port 8888).
   * Injects Termux SSL certificate paths (`SSL_CERT_FILE`, `SSL_CERT_DIR`) and proxy environment variables (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `http_proxy`, `https_proxy`, `all_proxy`).
   * Fixes WebSockets and MCP server handshakes for OpenAI Codex CLI.
