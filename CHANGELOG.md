@@ -5,6 +5,12 @@ All notable changes to TER are documented here.
 ## [Unreleased]
 
 ### Added
+- `sug` is TER's suggestion engine: it ranks the grey Zsh suggestion by what
+  worked (exit code, frequency, recency, folder, repo). `install.sh` fetches it
+  from the repo named by `TER_SUG_REPO` in `profile.conf`, imports existing
+  history once, updates it on new releases, and seeds `~/.config/sug/config.toml`
+  (workspace on `CDPATH`, `~ws`/`~dl` folders). Native Terminal's own `sug` is
+  used as is.
 - `install.sh` now sets up Zsh on a new phone: default shell, Oh My Zsh,
   autosuggestions, syntax highlighting, and Nord colors. Existing choices are
   kept. `~/.config/ter/font.ttf` and `colors.properties` fill in only when the

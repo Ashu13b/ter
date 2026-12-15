@@ -19,6 +19,9 @@ FAIL=0
 # this line (a no-op in bash).
 SMOKE_HOME_FIX='if [ -n "${SMOKE_HOME:-}" ]; then HOME=$SMOKE_HOME; export HOME; fi; '
 SMOKE_OUTPUT=$(mktemp "${TMPDIR:-/tmp}/ter-smoke.XXXXXX") || exit 1
+# Tests run under temporary HOMEs; XDG paths (NT sets them to /root/...) would
+# send config, cache and data writes to the real home instead.
+unset XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_STATE_HOME
 # Safety net: no test may install real packages. On NT/Linux the installer
 # calls apt-get (as root, or via sudo); these stubs log the attempt and fail.
 SMOKE_STUB_BIN=$(mktemp -d "${TMPDIR:-/tmp}/ter-smoke-bin.XXXXXX") || exit 1
@@ -61,7 +64,7 @@ for path in sum((glob.glob(os.path.join(repo, d, "*.sh")) for d in ("core", "net
 groups = json.load(open(os.path.join(repo, "manifest.json")))["command_groups"]
 listed = {entry.split()[0] for entries in groups.values() for entry in entries}
 missing = sorted(defined - listed - internal)
-unknown = sorted(listed - defined - {"opencode"})
+unknown = sorted(listed - defined - {"opencode", "sug"})  # binaries install.sh deploys
 if missing or unknown:
     print("    unlisted:", " ".join(missing), "| undefined:", " ".join(unknown))
     sys.exit(1)
@@ -1657,6 +1660,66 @@ check_shell_ux() {
     rm -rf "$test_dir"
 }
 
+# sug: plugin cached and sourced per interactive zsh; installer fetches it from
+# the profile's repo once per version and seeds the folder config.
+check_sug() {
+    local test_dir out safe_path="" d
+    test_dir=$(mktemp -d "${TMPDIR:-/tmp}/ter-sug.XXXXXX") || { fail "could not create sug test dir"; return; }
+    mkdir -p "$test_dir/fakebin" "$test_dir/home" "$test_dir/zdot" "$test_dir/ws"
+
+    if command -v zsh >/dev/null 2>&1; then
+        printf '%s\n' '#!/bin/sh' 'echo "$*" >> "$HOME/sug.calls"' \
+            '[ "$*" = "init zsh" ] && echo "print -r -- SUG_PLUGIN >> \"\$HOME/loads\""' > "$test_dir/fakebin/sug"
+        chmod +x "$test_dir/fakebin/sug"
+        # NT's /etc/zsh resets HOME and PATH, so the rc sets both again.
+        printf '%s\n' "export HOME='$test_dir/home'" "export PATH='$test_dir/fakebin':\$PATH" ". '$REPO/core/sug.sh'" > "$test_dir/zdot/.zshrc"
+        for d in 1 2; do
+            printf 'exit\n' | HOME="$test_dir/home" ZDOTDIR="$test_dir/zdot" XDG_CACHE_HOME="$test_dir/cache" \
+                PATH="$test_dir/fakebin:$PATH" zsh -i >/dev/null 2>&1
+        done
+        out="$(tr '\n' ' ' < "$test_dir/home/loads" 2>/dev/null)/$(grep -c 'init zsh' "$test_dir/home/sug.calls" 2>/dev/null)"
+        if [ "$out" != "SUG_PLUGIN SUG_PLUGIN /1" ]; then
+            fail "sug plugin cached and loaded per zsh (got: $out)"
+            rm -rf "$test_dir"; return
+        fi
+    fi
+
+    # Hide any real sug (Termux ~/.local/bin, NT /usr/local/bin) from the installer.
+    for d in $(printf '%s' "$PATH" | tr ':' ' '); do
+        [ -x "$d/sug" ] || safe_path="${safe_path:+$safe_path:}$d"
+    done
+    mkdir -p "$test_dir/inst/.config/ter"
+    printf 'TER_SUG_REPO=me/sug\n' > "$test_dir/inst/.config/ter/profile.conf"
+    if TEST_DIR="$test_dir" TEST_REPO="$REPO" PATH="$safe_path" bash --noprofile --norc -c '
+        gh() {
+            local asset="" dir=""
+            case "$1 $2" in
+                "release view") echo v9.9.9 ;;
+                "release download")
+                    echo download >> "$TEST_DIR/gh.log"
+                    while [ $# -gt 0 ]; do
+                        case "$1" in -p) [ -z "$asset" ] && asset="$2"; shift ;; -D) dir="$2"; shift ;; esac
+                        shift
+                    done
+                    printf "#!/bin/sh\necho \"sug 9.9.9\"\n" > "$dir/$asset"
+                    (cd "$dir" && sha256sum "$asset" > "$asset.sha256") ;;
+            esac
+        }
+        export -f gh
+        run() { HOME="$TEST_DIR/inst" TER_PLATFORM=linux TER_WORKSPACE_DIR="$TEST_DIR/ws" TER_SKIP_PKG=1 \
+            TER_SKIP_MOTD=1 TER_SKIP_RELOAD=1 TER_SKIP_HOOK=1 bash "$TEST_REPO/install.sh" >/dev/null 2>&1; }
+        run && run || exit 1
+        [ "$("$TEST_DIR/inst/.local/bin/sug" -V)" = "sug 9.9.9" ] || exit 1
+        [ "$(grep -c download "$TEST_DIR/gh.log")" = 1 ] || exit 1
+        grep -qx "ws = \"$TEST_DIR/ws\"" "$TEST_DIR/inst/.config/sug/config.toml"
+    '; then
+        echo "  [ ok ] sug: plugin cache, versioned install, folder config"
+    else
+        fail "sug installer download, version check and config seed"
+    fi
+    rm -rf "$test_dir"
+}
+
 # Each platform must load its own platform/<name>/ modules and nothing else.
 check_platform_modules() {
     local p out want test_home probes="_ter_nt_hist_precmd codext fix-termux _ter_cmd_shortcut"
@@ -1794,6 +1857,7 @@ check_net_heal
 check_codext_scope
 check_tab_title
 check_shell_ux
+check_sug
 check_platform_modules
 check_nt_platform
 check_swapacc

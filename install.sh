@@ -749,6 +749,71 @@ if [ -f "$TARGET/user/airlink.py" ]; then
     success "airlink (and url-heal, qr, auth-code) deployed to ~/.local/bin/"
 fi
 
+# sug: ranked command suggestions. Downloaded from the GitHub repo that
+# profile.conf names in TER_SUG_REPO (it may be private: gh uses your login).
+# A sug installed by something else (Native Terminal ships one) is left alone.
+_ter_install_sug() {
+    local repo="$1" arch asset tmp tag current rc=1
+    case "$(uname -m)" in
+        aarch64|arm64) arch=aarch64 ;;
+        x86_64|amd64) arch=x86_64 ;;
+        *) return 1 ;;
+    esac
+    asset="sug-$arch-linux-musl"
+    tag=$(gh release view -R "$repo" --json tagName -q .tagName 2>/dev/null) || return 1
+    current=$("$HOME/.local/bin/sug" -V 2>/dev/null | awk '{ print $2 }')
+    [ -n "$current" ] && [ "v$current" = "$tag" ] && return 0
+    tmp=$(mktemp -d) || return 1
+    if gh release download "$tag" -R "$repo" -p "$asset" -p "$asset.sha256" -D "$tmp" >/dev/null 2>&1 \
+        && (cd "$tmp" && sha256sum -c "$asset.sha256" >/dev/null 2>&1) \
+        && chmod +x "$tmp/$asset" && "$tmp/$asset" -V >/dev/null 2>&1; then
+        mkdir -p "$HOME/.local/bin" && mv -f "$tmp/$asset" "$HOME/.local/bin/sug" && rc=0
+    fi
+    rm -rf "$tmp"
+    [ "$rc" = 0 ] || return 1
+    # First install: seed the ranking from existing history (idempotent).
+    [ -n "$current" ] || {
+        "$HOME/.local/bin/sug" import zsh >/dev/null 2>&1
+        "$HOME/.local/bin/sug" import bash >/dev/null 2>&1
+    }
+    return 0
+}
+
+TER_SUG_REPO_CONF=""
+if [ -f "$HOME/.config/ter/profile.conf" ]; then
+    TER_SUG_REPO_CONF=$(sed -n 's/^TER_SUG_REPO="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$HOME/.config/ter/profile.conf" | tail -n 1)
+fi
+sug_path=$(command -v sug 2>/dev/null || true)
+if [ -n "$TER_SUG_REPO_CONF" ] && [ "${TER_SKIP_SUG:-0}" != "1" ] && command -v gh >/dev/null 2>&1 \
+    && { [ -z "$sug_path" ] || [ "$sug_path" = "$HOME/.local/bin/sug" ]; }; then
+    if _ter_install_sug "$TER_SUG_REPO_CONF"; then
+        success "sug ready at ~/.local/bin/sug ($("$HOME/.local/bin/sug" -V 2>/dev/null))"
+    else
+        warn "Could not install sug from $TER_SUG_REPO_CONF (check 'gh auth status')."
+    fi
+fi
+
+# Seed sug's folder config once: the workspace joins CDPATH, and ~ws / ~dl
+# become named folders. A config the user already has is never touched.
+sug_conf="${XDG_CONFIG_HOME:-$HOME/.config}/sug/config.toml"
+ws_dir=$(_ter_workspace_dir)
+if command -v sug >/dev/null 2>&1 || [ -x "$HOME/.local/bin/sug" ]; then
+    if [ ! -e "$sug_conf" ] && [ -d "$ws_dir" ]; then
+        mkdir -p "${sug_conf%/*}"
+        {
+            echo "# Seeded by TER: roots join CDPATH, marks become ~name folders."
+            echo "[roots]"
+            echo "paths = [\"$ws_dir\"]"
+            echo ""
+            echo "[marks]"
+            echo "ws = \"$ws_dir\""
+            dl_dir=$(_ter_download_dir)
+            [ -d "$dl_dir" ] && [ "$dl_dir" != "$ws_dir" ] && echo "dl = \"$dl_dir\""
+        } > "$sug_conf"
+        success "sug folder config seeded at $sug_conf"
+    fi
+fi
+
 if _ter_is_termux && { [ "$TER_MODULES" != "core" ] || _ter_has_bundle ai; } && [ -f "$REPO_DIR/extras/opencode-runner.sh" ]; then
     mkdir -p "$HOME/.local/bin"
     cp "$REPO_DIR/extras/opencode-runner.sh" "$HOME/.local/bin/opencode"

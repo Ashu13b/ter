@@ -31,6 +31,7 @@ Third-party projects register under `~/.shell.d/apps/<name>/` with a `manifest.j
 - `core/theme.sh` + `core/theme_colors.sh` — prompt/theme. Theme switching is exposed via `ter theme` (see `user/ter_cmd.sh`); the active palette is stored in `~/.config/ter/prompt_colors.sh`, and the tmux config is updated too when one exists.
 - `core/tmux_setup.sh` — tmux setup shared by `ter tmux enable` and `install.sh`. Core installs tmux and its config; autostart is off by default.
 - `core/net_heal.sh` — the single DNS resolver + `/etc/hosts` healer (`_ter_heal_dns`), sourced by the loader, `install.sh`, and `extras/install-ai-agents.sh`. It only seeds `resolv.conf` when none exists and refreshes the pinned Google API hosts once they are older than `TER_NET_HEAL_TTL_DAYS` (default 7); `ter fix-dns` forces a refresh.
+- `core/sug.sh` — loads the `sug` Zsh plugin (cached in `~/.cache/ter/sug.zsh`, regenerated when the binary is newer). `install.sh` downloads `sug` from the GitHub repo named by `TER_SUG_REPO` in `profile.conf` (skipped when another `sug` is on PATH, e.g. Native Terminal's), and seeds `~/.config/sug/config.toml` once.
 - `core/shell_ux.sh` — workspace `CDPATH` (`cd <project>` from anywhere) and first-prompt loading of Zsh autosuggestions/syntax highlighting when the rc did not load them (adds the NEXUS strategy when available).
 - `user/aliases.sh` — base aliases plus the custom `cd()` function that special-cases `cd ws` / `cd dl`. Personal shortcuts belong in the untracked `~/.config/ter/aliases.local.sh`, which it sources when present.
 - `packages.txt` + `packages/*.txt` — Tier 1 (what TER-made commands need, plus light starters from each bundle; all TER commands ship in core), then the `standard` default and the `ai`, `android`, `network`, `dev`, and `media-ml` bundles. Select with the first-run menu, `install.sh --choose`, `--with`, `--all`, or `--minimal`; choices are saved in `~/.config/ter/bundles.conf` and `packages-skip.conf`. A new runtime dependency of core commands belongs in `packages.txt`.
@@ -50,6 +51,9 @@ Third-party projects register under `~/.shell.d/apps/<name>/` with a `manifest.j
 | `~/.shell.d/{core,network,user,docs}/` | `install.sh` (rm -rf then cp) |
 | `~/.local/bin/swapacc` | `install.sh` |
 | `~/.local/bin/{airlink,qr,url-heal,auth-code}` | `install.sh` |
+| `~/.local/bin/sug` | `install.sh` (only when `profile.conf` sets `TER_SUG_REPO`) |
+| `~/.config/sug/config.toml` | `install.sh` (seeded once, when missing) |
+| `~/.cache/ter/sug.zsh` | `core/sug.sh` |
 | `~/.termux/termux.properties` | `install.sh` |
 | `~/.termux/colors.properties` | `install.sh` (only when missing: `~/.config/ter/` copy, else repo default) |
 | `~/.termux/font.ttf` | `install.sh` (only when missing, from `~/.config/ter/font.ttf`) |

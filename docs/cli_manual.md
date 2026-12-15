@@ -27,6 +27,7 @@ Welcome to the command line interface guide for the unified **TER OS** Termux en
 | `url-heal` | Utility | Fixes soft-wrapped, newline-split, or WhatsApp-broken URLs | `url-heal -h` |
 | `qr` | Utility | Renders ASCII QR code for any link/text (auto-heals clipboard) | `qr -h` |
 | `auth-code` | Utility | Extracts Google OAuth code from callback URLs or text | `auth-code -h` |
+| `sug` | Shell | Ranked command suggestions (zsh ghost text) from what actually worked; installed when `profile.conf` sets `TER_SUG_REPO` | `sug -h` |
 | `ter` | System | Master Controller dashboard and interactive theme switcher | `ter -h` / `ter --help` |
 
 ---
@@ -238,6 +239,16 @@ Queries installed modular plugins inside `~/.shell.d/apps/` and prints their com
 ```bash
 # List all registered dynamic app plugins
 apps list
+```
+
+### 💡 Ranked Command Suggestions (`sug`)
+`sug` ranks the grey Zsh suggestion by what worked: exit code, how often and how recently, the current folder, repo and host. TER loads its plugin in every interactive Zsh (`core/sug.sh`) and puts it first in the suggestion order.
+- **Install:** set `TER_SUG_REPO=<owner>/<repo>` in `~/.config/ter/profile.conf` and run `install.sh`. It downloads the static release with your `gh` login, checks the checksum, and imports your Zsh and Bash history once. Later installs update it when a newer release exists. Native Terminal ships its own `sug`, which TER uses as is.
+- **Folders:** on first install TER writes `~/.config/sug/config.toml`: the workspace joins `CDPATH`, and `~ws` / `~dl` become named folders (`cd ~ws/proj`).
+```bash
+sug stats          # what it has learned
+sug forget 'typo*' # drop commands from the ranking
+sug doctor         # check the plugin, daemon and socket
 ```
 
 ### ⚙️ Master Controller & Theme Switcher (`ter`)

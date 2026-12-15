@@ -4,7 +4,7 @@
     "description": "Termux Custom Environment",
     "command_groups": {
         "SYSTEM": ["re", "up", "cls", "ter (info|doctor|diagnose|install-ai|fix-dns|update|snapshot|wizard|profile|theme|toggle|tmux|shortcut|perms|account)", "welcome", "unstuck", "fix-termux"],
-        "NAV": ["..", "...", "cd (ws|dl)", "ls", "ll", "path"],
+        "NAV": ["..", "...", "cd (ws|dl)", "ls", "ll", "path", "sug (stats|search|forget|doctor)"],
         "NETWORK": ["scan (net|sniff|vuln)", "adbcon", "dvop (on|off|toggle|status)", "myip", "mylan", "mydata", "mypub", "rsyn (up|down)"],
         "ADB": ["adb-sysinfo", "adb-audit", "adb-manage", "adb-apk", "adb-logcat", "adb-screengrab", "app (install|audit|freeze|unfreeze|list|export|open)", "setabout"],
         "STABILITY": ["optimize (status|fix|run|list|log)"],

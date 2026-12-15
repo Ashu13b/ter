@@ -279,7 +279,7 @@ Then reload your terminal or run `re`.
 
 TER ships with no personal values. Each phone keeps its own in `~/.config/ter/`, outside git:
 
-- `profile.conf`: your name, default SSH host, known hosts, and extra apps `optimize` must protect. Set it with `ter wizard` or `ter profile edit`.
+- `profile.conf`: your name, default SSH host, known hosts, and extra apps `optimize` must protect. Set it with `ter wizard` or `ter profile edit`. `TER_SUG_REPO=<owner>/<repo>` makes `install.sh` fetch [`sug`](docs/cli_manual.md), the ranked suggestion engine.
 - `aliases.local.sh`: personal aliases, managed by `alm`.
 - `termux.properties`: optional personal keyboard that replaces the default.
 - `colors.properties`: optional personal colors, used instead of the default Nord theme when the phone has no colors set.

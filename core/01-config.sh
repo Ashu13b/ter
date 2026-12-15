@@ -17,6 +17,7 @@ _ter_load_profile() {
     TNL_REMOTE=""
     TER_REMOTE_HOSTS=""
     TER_PROTECTED_APPS=""
+    TER_SUG_REPO=""
     if [ -f "$profile" ]; then
         while IFS='=' read -r key value || [ -n "$key" ]; do
             value="${value%\"}"
@@ -26,10 +27,11 @@ _ter_load_profile() {
                 TER_REMOTE) TNL_REMOTE="$value" ;;
                 TER_REMOTE_HOSTS) TER_REMOTE_HOSTS="$value" ;;
                 TER_PROTECTED_APPS) TER_PROTECTED_APPS="$value" ;;
+                TER_SUG_REPO) TER_SUG_REPO="$value" ;;
             esac
         done < "$profile"
     fi
-    export MY_NAME TNL_REMOTE TER_REMOTE_HOSTS TER_PROTECTED_APPS
+    export MY_NAME TNL_REMOTE TER_REMOTE_HOSTS TER_PROTECTED_APPS TER_SUG_REPO
 }
 _ter_load_profile
 
