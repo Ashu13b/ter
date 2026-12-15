@@ -1805,6 +1805,7 @@ def print_help(plugins: dict):
     print(f"  swapacc <{cli_list}> [l|list]       List active & saved accounts with quota left")
     print("  swapacc <cli> <alias|email>           Quick-switch directly to a saved account")
     print("  swapacc <cli> save|s [alias]          Save current session (never overwrites other accounts)")
+    print("  swapacc save|s|save-all               Save all unsaved active accounts (and refresh saved ones)")
     print("  swapacc <cli> switch|sw|u <alias>     Switch active session")
     print("  swapacc <cli> next|n|r [group|any]    Rotate to the next saved account with 5h quota left")
     print("                                        (agy prefers Gemini; 'n claude' or 'n any' to change)")
@@ -1941,6 +1942,43 @@ def cmd_cache_clear(plugins: dict, cli_name: str | None = None) -> int:
     return 0
 
 
+def cmd_save_all(plugins: dict) -> int:
+    saved_new = 0
+    refreshed = 0
+    failed = 0
+    for name in sorted(plugins):
+        spec = plugins[name]
+        active = get_active_info(spec)
+        if not active:
+            continue
+        if "error" in active:
+            print(f"❌ [{name}] active token unreadable: {active['error']}")
+            failed += 1
+            continue
+        identity_key = active.get("identity_key", "")
+        already_saved = bool(identity_key and find_aliases_by_identity(spec, identity_key))
+        if save_current(spec):
+            if already_saved:
+                refreshed += 1
+            else:
+                saved_new += 1
+        else:
+            failed += 1
+    if saved_new == 0 and refreshed == 0 and failed == 0:
+        print("No active accounts detected.")
+        return 0
+    parts = []
+    if saved_new:
+        parts.append(f"{saved_new} new saved")
+    if refreshed:
+        parts.append(f"{refreshed} refreshed")
+    if failed:
+        parts.append(f"{failed} failed")
+    icon = "⚠️" if failed else "✅"
+    print(f"\n{icon} swapacc save: {', '.join(parts)}.")
+    return 1 if failed else 0
+
+
 def cmd_doctor(plugins: dict) -> int:
     issues = []
     total_saved = 0
@@ -2047,6 +2085,11 @@ def run_cli(argv: list[str]) -> int:
     elif first in ["list", "l", "ls"] and not rest:
         cmd_list_all(plugins, force=force)
         return 0
+    elif first in ["save", "s", "save-all"]:
+        if rest:
+            print(f"Usage: swapacc {first}")
+            return 1
+        return cmd_save_all(plugins)
     elif first == "doctor" and not rest:
         return cmd_doctor(plugins)
     elif first == "cache":

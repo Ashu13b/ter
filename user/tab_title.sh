@@ -4,12 +4,37 @@
 # Renames the terminal / Termux session tab shown in the drawer and window title.
 # Structure: [1. WHERE (Icon only)] + [2. WHO/HIJACKER (Agent/Tool)] + [3. FOLDER]
 
-export DISABLE_AUTO_TITLE="true"
+# ── Platform / Client Gate ──
+# TER's dynamic tab titles and 2s watch loop are a Termux workaround.
+# On Native Terminal (NT), plain Linux, or SSH sessions from NT/unknown clients
+# they stay off unless explicitly enabled with TER_TAB_TITLE=1.
+# Override: TER_TAB_TITLE=1 (force on) | TER_TAB_TITLE=0 (force off).
+_ter_tab_title_enabled() {
+    case "${TER_TAB_TITLE:-}" in
+        0|off|OFF|false|FALSE|no|NO) return 1 ;;
+        1|on|ON|true|TRUE|yes|YES)   return 0 ;;
+    esac
+    if [ -n "${SSH_CONNECTION:-}" ] || [ -n "${SSH_CLIENT:-}" ]; then
+        case "${LC_TER_CLIENT:-}" in
+            termux) return 0 ;;
+            *)      return 1 ;;
+        esac
+    fi
+    case "${TER_PLATFORM:-}" in
+        termux) return 0 ;;
+        nt|linux) return 1 ;;
+    esac
+    [ -n "${TERMUX_VERSION:-}" ] || [ -d /data/data/com.termux ]
+}
 
-# TUI agents (e.g. opencode, claude) overwrite the tab title with their own name
-# ("OpenCode" / "OC | <session>"). Tell them to leave our title alone.
-export OPENCODE_DISABLE_TERMINAL_TITLE="1"
-export CLAUDE_CODE_DISABLE_TERMINAL_TITLE="1"
+if _ter_tab_title_enabled; then
+    export DISABLE_AUTO_TITLE="true"
+
+    # TUI agents (e.g. opencode, claude) overwrite the tab title with their own name
+    # ("OpenCode" / "OC | <session>"). Tell them to leave our title alone.
+    export OPENCODE_DISABLE_TERMINAL_TITLE="1"
+    export CLAUDE_CODE_DISABLE_TERMINAL_TITLE="1"
+fi
 
 # ── Title Output Helper ──
 _ter_set_title() {
@@ -41,6 +66,7 @@ _ter_watch_loop() {
 
 _ter_start_title_watch() {
     _ter_stop_title_watch
+    _ter_tab_title_enabled || return
     case $- in
         *i*) ;;
         *) return ;;
@@ -170,6 +196,7 @@ _ter_precmd_title() {
         _ter_set_title "$MANUAL_TAB_NAME"
         return
     fi
+    _ter_tab_title_enabled || return
 
     # Dynamically sanitize Ubuntu/Debian default PS1 title escapes
     _ter_sanitize_ps1
@@ -185,6 +212,7 @@ _ter_precmd_title() {
 # ── Preexec Hook: Hijacked by Tool / Agent / Command ──
 _ter_preexec_title() {
     if [ -n "${MANUAL_TAB_NAME:-}" ]; then return; fi
+    _ter_tab_title_enabled || return
 
     local cmd="$1"
     cmd="${cmd#"${cmd%%[![:space:]]*}"}"
@@ -348,36 +376,38 @@ _ter_preexec_title() {
 }
 
 # ── Strip Ubuntu/Debian default PS1 title escapes & Register Hooks ──
-if [ -n "$BASH_VERSION" ]; then
-    _ter_sanitize_ps1
+if _ter_tab_title_enabled; then
+    if [ -n "$BASH_VERSION" ]; then
+        _ter_sanitize_ps1
 
-    _TER_BASH_PREEXEC_RUN=0
-    _ter_bash_preexec() {
-        [ "$_TER_BASH_PREEXEC_RUN" -eq 1 ] && return
-        [ -n "${COMP_LINE:-}" ] && return
-        [ "$BASH_COMMAND" = "${PROMPT_COMMAND:-}" ] && return
-        case "$BASH_COMMAND" in
-            _ter_*|*PROMPT_COMMAND*|*MANUAL_TAB_NAME*) return ;;
-        esac
-        _TER_BASH_PREEXEC_RUN=1
-        _ter_preexec_title "$BASH_COMMAND"
-    }
-
-    _ter_bash_precmd() {
         _TER_BASH_PREEXEC_RUN=0
-        _ter_precmd_title
-    }
+        _ter_bash_preexec() {
+            [ "$_TER_BASH_PREEXEC_RUN" -eq 1 ] && return
+            [ -n "${COMP_LINE:-}" ] && return
+            [ "$BASH_COMMAND" = "${PROMPT_COMMAND:-}" ] && return
+            case "$BASH_COMMAND" in
+                _ter_*|*PROMPT_COMMAND*|*MANUAL_TAB_NAME*) return ;;
+            esac
+            _TER_BASH_PREEXEC_RUN=1
+            _ter_preexec_title "$BASH_COMMAND"
+        }
 
-    case ";${PROMPT_COMMAND:-};" in
-        *";_ter_bash_precmd;"*|*"_ter_bash_precmd;"*) ;;
-        *) PROMPT_COMMAND="_ter_bash_precmd;${PROMPT_COMMAND:-}" ;;
-    esac
+        _ter_bash_precmd() {
+            _TER_BASH_PREEXEC_RUN=0
+            _ter_precmd_title
+        }
 
-    case $- in
-        *i*) trap '_ter_bash_preexec' DEBUG 2>/dev/null ;;
-    esac
-elif [ -n "$ZSH_VERSION" ]; then
-    autoload -Uz add-zsh-hook 2>/dev/null
-    add-zsh-hook precmd _ter_precmd_title 2>/dev/null
-    add-zsh-hook preexec _ter_preexec_title 2>/dev/null
+        case ";${PROMPT_COMMAND:-};" in
+            *";_ter_bash_precmd;"*|*"_ter_bash_precmd;"*) ;;
+            *) PROMPT_COMMAND="_ter_bash_precmd;${PROMPT_COMMAND:-}" ;;
+        esac
+
+        case $- in
+            *i*) trap '_ter_bash_preexec' DEBUG 2>/dev/null ;;
+        esac
+    elif [ -n "$ZSH_VERSION" ]; then
+        autoload -Uz add-zsh-hook 2>/dev/null
+        add-zsh-hook precmd _ter_precmd_title 2>/dev/null
+        add-zsh-hook preexec _ter_preexec_title 2>/dev/null
+    fi
 fi

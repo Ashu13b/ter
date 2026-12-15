@@ -929,6 +929,40 @@ check_tab_title() {
         return
     fi
 
+    # Test platform/client gating for Termux-specific tab titles
+    if (unset TER_TAB_TITLE SSH_CONNECTION SSH_CLIENT LC_TER_CLIENT; TER_PLATFORM=nt _ter_tab_title_enabled); then
+        fail "tab_title should be disabled on nt"
+        rm -rf "$test_home"; return
+    fi
+    if (unset TER_TAB_TITLE SSH_CONNECTION SSH_CLIENT LC_TER_CLIENT; TER_PLATFORM=linux _ter_tab_title_enabled); then
+        fail "tab_title should be disabled on plain linux"
+        rm -rf "$test_home"; return
+    fi
+    if ! (unset TER_TAB_TITLE SSH_CONNECTION SSH_CLIENT LC_TER_CLIENT; TER_PLATFORM=termux _ter_tab_title_enabled); then
+        fail "tab_title should be enabled on termux"
+        rm -rf "$test_home"; return
+    fi
+    if (unset TER_TAB_TITLE SSH_CONNECTION; SSH_CLIENT="1 2 3" LC_TER_CLIENT=nt _ter_tab_title_enabled); then
+        fail "tab_title should be disabled when SSHing from nt"
+        rm -rf "$test_home"; return
+    fi
+    if ! (unset TER_TAB_TITLE SSH_CONNECTION; SSH_CLIENT="1 2 3" LC_TER_CLIENT=termux _ter_tab_title_enabled); then
+        fail "tab_title should be enabled when SSHing from termux"
+        rm -rf "$test_home"; return
+    fi
+    if (unset TER_TAB_TITLE SSH_CONNECTION; SSH_CLIENT="1 2 3" LC_TER_CLIENT="" _ter_tab_title_enabled); then
+        fail "tab_title should be disabled for unknown SSH client"
+        rm -rf "$test_home"; return
+    fi
+    if ! (TER_TAB_TITLE=1 TER_PLATFORM=nt _ter_tab_title_enabled); then
+        fail "tab_title TER_TAB_TITLE=1 override"
+        rm -rf "$test_home"; return
+    fi
+    if (TER_TAB_TITLE=0 TER_PLATFORM=termux _ter_tab_title_enabled); then
+        fail "tab_title TER_TAB_TITLE=0 override"
+        rm -rf "$test_home"; return
+    fi
+
     echo "  [ ok ] tab_title behavioral validation"
     rm -rf "$test_home"
 }
@@ -1376,6 +1410,27 @@ SH
     cp "$best_dir/accounts/b1/antigravity-oauth-token" "$best_dir/accounts/b1dup/antigravity-oauth-token"
     if env "${env_args[@]}" AGY_DIR="$best_dir" HOME="$test_home/doc-empty" python3 "$REPO/user/swapacc.py" doctor >/dev/null 2>&1; then
         fail "swapacc doctor should flag duplicate identity"
+        rm -rf "$test_home"; return
+    fi
+
+    # swapacc save (bulk save all active accounts)
+    save_all_dir="$test_home/save-all"
+    mkdir -p "$save_all_dir/agy" "$save_all_dir/home/.codex"
+    cat > "$save_all_dir/agy/antigravity-oauth-token" <<EOF
+{"email":"bulk1@example.com","access_token":"tok-bulk1","refresh_token":"ref-bulk1"}
+EOF
+    cat > "$save_all_dir/home/.codex/auth.json" <<EOF
+{"tokens":{"access_token":"tok-cx-bulk","refresh_token":"ref-cx-bulk","account_id":"acct-bulk"},"email":"bulk-cx@example.com"}
+EOF
+    out=$(env "${env_args[@]}" AGY_DIR="$save_all_dir/agy" HOME="$save_all_dir/home" python3 "$REPO/user/swapacc.py" save 2>&1)
+    if ! printf '%s' "$out" | grep -q "2 new saved" \
+        || [ ! -d "$save_all_dir/agy/accounts" ] || [ ! -d "$save_all_dir/home/.codex/accounts" ]; then
+        fail "swapacc save (bulk) initial save ($out)"
+        rm -rf "$test_home"; return
+    fi
+    out=$(env "${env_args[@]}" AGY_DIR="$save_all_dir/agy" HOME="$save_all_dir/home" python3 "$REPO/user/swapacc.py" save-all 2>&1)
+    if ! printf '%s' "$out" | grep -q "2 refreshed"; then
+        fail "swapacc save-all refresh ($out)"
         rm -rf "$test_home"; return
     fi
 

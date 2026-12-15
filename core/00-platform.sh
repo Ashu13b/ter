@@ -38,6 +38,11 @@ _ter_detect_platform() {
             ;;
     esac
     export TER_PLATFORM
+    # Propagate the originating client to SSH hosts (OpenSSH accepts LC_* by default).
+    if [ -z "${SSH_CONNECTION:-}" ] && [ -z "${SSH_CLIENT:-}" ]; then
+        LC_TER_CLIENT="$TER_PLATFORM"
+        export LC_TER_CLIENT
+    fi
 }
 _ter_detect_platform
 

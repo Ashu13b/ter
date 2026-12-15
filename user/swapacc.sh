@@ -48,7 +48,7 @@ if [ -n "${BASH_VERSION:-}" ]; then
         plugins=$(_ter_swapacc_plugins)
 
         if [ "$COMP_CWORD" -eq 1 ]; then
-            COMPREPLY=($(compgen -W "$plugins list plugins plugin sync sy -h --help" -- "$cur"))
+            COMPREPLY=($(compgen -W "$plugins list save s save-all doctor plugins plugin sync sy -h --help" -- "$cur"))
             return 0
         fi
 
@@ -95,7 +95,7 @@ elif [ -n "${ZSH_VERSION:-}" ]; then
     _ter_zsh_swapacc() {
         setopt local_options null_glob 2>/dev/null || true
         local -a top_cmds subcmds accts hosts
-        top_cmds=($(_ter_swapacc_plugins) 'list' 'plugins' 'plugin' 'sync' 'sy')
+        top_cmds=($(_ter_swapacc_plugins) 'list' 'save' 's' 'save-all' 'doctor' 'plugins' 'plugin' 'sync' 'sy')
         subcmds=(
             'list:List active and saved accounts'
             'l:List active and saved accounts'
