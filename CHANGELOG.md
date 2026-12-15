@@ -39,6 +39,10 @@ All notable changes to TER are documented here.
 - `codext` and `fix-termux` moved to `platform/termux/` and no longer load on
   NT or plain Linux. `ter doctor` reports codex as native there, and the
   startup `optimize status` line is skipped where `adb` is not installed.
+- `ter shortcut` and `ter perms` moved to `platform/termux/ter_termux.sh`. On
+  other platforms they print "Termux only" and are hidden from `ter help`.
+  `ter wizard` and `ter snapshot` skip their Termux storage and
+  `termux-info` steps elsewhere.
 
 ### Removed
 - `ter sync`, `user/opencode.sh` (use the installed `opencode` launcher),

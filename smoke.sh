@@ -1592,7 +1592,7 @@ print('OK')
 
 # Each platform must load its own platform/<name>/ modules and nothing else.
 check_platform_modules() {
-    local p out want test_home probes="_ter_nt_hist_precmd codext fix-termux"
+    local p out want test_home probes="_ter_nt_hist_precmd codext fix-termux _ter_cmd_shortcut"
     if ! command -v zsh >/dev/null 2>&1; then
         echo "  [skip] platform module isolation (zsh not installed)"
         return
@@ -1600,7 +1600,7 @@ check_platform_modules() {
     test_home=$(mktemp -d "${TMPDIR:-/tmp}/ter-plat.XXXXXX") || { fail "could not create platform test home"; return; }
     for p in termux nt linux; do
         case "$p" in
-            termux) want="codext fix-termux" ;;
+            termux) want="codext fix-termux _ter_cmd_shortcut" ;;
             nt)     want="_ter_nt_hist_precmd" ;;
             linux)  want="" ;;
         esac
@@ -1618,6 +1618,33 @@ check_platform_modules() {
             rm -rf "$test_home"; return
         fi
     done
+
+    # Termux-only ter subcommands: work on termux, refuse cleanly elsewhere.
+    out=$(HOME="$test_home" TER_PLATFORM=termux TER_PLATFORM_DIR="$REPO/platform" bash --noprofile --norc -c '
+        for dir in core network user; do
+            for f in "$1"/$dir/*.sh; do source "$f" >/dev/null 2>&1; done
+        done
+        ter shortcut smoke-sc --silent echo hi >/dev/null 2>&1 || exit 1
+        ter shortcut list | grep -q "smoke-sc" || exit 1
+        ter shortcut rm smoke-sc >/dev/null || exit 1
+        ter shortcut "../x" echo hi >/dev/null 2>&1 && exit 1
+        echo ok
+    ' _ "$REPO" 2>&1 | tail -1)
+    if [ "$out" != "ok" ]; then
+        fail "ter shortcut on termux (got: $out)"
+        rm -rf "$test_home"; return
+    fi
+    out=$(HOME="$test_home" TER_PLATFORM=nt TER_PLATFORM_DIR="$REPO/platform" bash --noprofile --norc -c '
+        for dir in core network user; do
+            for f in "$1"/$dir/*.sh; do source "$f" >/dev/null 2>&1; done
+        done
+        ter shortcut list 2>&1; echo "rc=$?"
+        ter help 2>/dev/null | grep -c "ter shortcut"
+    ' _ "$REPO" 2>&1)
+    if [ "$out" != "$(printf 'ter shortcut: Termux only (this is nt).\nrc=1\n0')" ]; then
+        fail "ter shortcut off termux (got: $out)"
+        rm -rf "$test_home"; return
+    fi
     echo "  [ ok ] platform modules load only on their platform"
     rm -rf "$test_home"
 }
