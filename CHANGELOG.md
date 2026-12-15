@@ -96,11 +96,7 @@ All notable changes to TER are documented here.
 - `TER_VERSION` now matches the manifest.
 
 ### Changed
-- On Native Terminal and plain Linux, `install.sh` installs only what TER
-  commands need by default. The `standard` bundle and the light starters
-  (`ripgrep`, `htop`, `mosh`, ...) are opt-in there (`--with standard`, or the
-  first-run menu); Termux keeps them by default. `bat` maps to Ubuntu's
-  `batcat`.
+- `bat` maps to Ubuntu's `batcat` on Native Terminal and plain Linux.
 - `manifest.json` is the single command list for `welcome` and `ter help`.
 - `welcome` now shows the login banner with live status and commands.
   `ter toggle banner` controls the login banner.
