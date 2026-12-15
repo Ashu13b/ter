@@ -75,6 +75,15 @@ _ter_bundle_info() {
 _ter_bundle_all_packages() {
     [ -f "$REPO_DIR/packages/$1.txt" ] || return 0
     sed -E 's/[[:space:]]*#.*$//' "$REPO_DIR/packages/$1.txt" | awk 'NF { print $1 }'
+    # Off Termux, core's [termux] starters belong to the bundle their comment names.
+    _ter_is_termux || awk -v b="$1" '/\[termux\]/ && $2 == "#" && $3 ~ "^" b "(:|$)" { print $1 }' "$REPO_DIR/packages.txt"
+}
+
+# Core list: packages.txt minus [termux]-tagged lines when not on Termux.
+_ter_core_packages() {
+    local termux=0
+    _ter_is_termux && termux=1
+    awk -v termux="$termux" '/\[termux\]/ && !termux { next } { sub(/[[:space:]]*#.*$/, "") } NF { print $1 }' "$REPO_DIR/packages.txt"
 }
 
 # Bundle contents minus anything the user declined in the package picker.
@@ -161,7 +170,7 @@ _ter_pick_bundles() {
     echo "  s skip all remaining  c choose packages one by one" >&4
     for bundle in $TER_ALL_BUNDLES; do
         index=$((index + 1))
-        if [ "$bundle" = "standard" ]; then
+        if [ "$bundle" = "standard" ] && _ter_is_termux; then
             default=y
             hint="Y/n/a/s"
         else
@@ -225,7 +234,8 @@ else
     elif [ -z "${REQUESTED_BUNDLES// /}" ] && [ ! -e "$TARGET/.ter-managed-files" ] \
         && [ "${TER_SKIP_PKG:-0}" != "1" ] && _ter_menu_available; then
         _ter_pick_bundles
-    else
+    elif _ter_is_termux; then
+        # Termux starts nearly empty; NT and Linux already ship everyday tools.
         SELECTED_BUNDLES="standard"
     fi
     SELECTED_BUNDLES="$SELECTED_BUNDLES $REQUESTED_BUNDLES"
@@ -295,7 +305,7 @@ if [ -f "$REPO_DIR/packages.txt" ] && [ "${TER_SKIP_PKG:-0}" != "1" ]; then
         _ter_is_termux && RAW_PKGS+=(termux-tools termux-api)
     else
         # Strip comments and blank lines without allowing package names to glob.
-        mapfile -t RAW_PKGS < <(sed -E 's/[[:space:]]*#.*$//' "$REPO_DIR/packages.txt" | awk 'NF { print $1 }')
+        mapfile -t RAW_PKGS < <(_ter_core_packages)
     fi
     mapfile -t PKGS < <(_ter_resolve_pkg_list "${RAW_PKGS[@]}")
     if [ "${#PKGS[@]}" -gt 0 ]; then

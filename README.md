@@ -223,9 +223,9 @@ curl -fsSL https://raw.githubusercontent.com/Ashu13b/ter/main/bootstrap.sh | bas
 ```
 This installs git, clones the repo, installs required packages (`packages.txt`), requests storage permission, and deploys configs. Add `--smoke` to run the smoke test afterward.
 
-**Choose what to install.** Core is always installed and includes every TER-made tool (`ter`, `airlink`, `swapacc`, `optimize`, `adbcon`, `scan`, `myip`, `rsyn`, and more) plus the packages they need and a few light starters from each area (`ripgrep`, `htop`, `unzip`, `socat`, `mosh`, `autossh`, `make`, `patchelf`, `proot-distro`, `llama-cpp`, `clinfo`). On first run a menu offers these bundles, or pass flags to skip it:
+**Choose what to install.** Core is always installed and includes every TER-made tool (`ter`, `airlink`, `swapacc`, `optimize`, `adbcon`, `scan`, `myip`, `rsyn`, and more) plus the packages they need and, on Termux, a few light starters from each area (`ripgrep`, `htop`, `unzip`, `socat`, `mosh`, `autossh`, `make`, `patchelf`, `proot-distro`, `llama-cpp`, `clinfo`). Native Terminal and plain Linux already ship everyday tools, so there the starters move into their bundles and no bundle is selected by default. On first run a menu offers these bundles, or pass flags to skip it:
 
-- `standard` (default): editors and everyday tools.
+- `standard` (default on Termux): editors and everyday tools.
 - `ai`: agy, Claude Code, Codex, opencode.
 - `android`: APK signing and its Java runtime.
 - `network`: DNS tools, tunnels, Tailscale, Cloudflare.

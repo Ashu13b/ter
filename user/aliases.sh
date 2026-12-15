@@ -1,5 +1,7 @@
 # ── Listing ──
 alias ls='ls --color=auto --group-directories-first'; alias ll='ls -lah'
+# Ubuntu and Debian (NT, Linux) ship bat as batcat.
+if ! command -v bat >/dev/null 2>&1 && command -v batcat >/dev/null 2>&1; then alias bat='batcat'; fi
 
 # ── Navigation ──
 cd() {

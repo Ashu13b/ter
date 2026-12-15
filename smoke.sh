@@ -413,7 +413,21 @@ check_optional_defaults() {
         grep -qw neovim "$TEST_HOME/pkg.log" && grep -qw ollama "$TEST_HOME/pkg.log" || exit 1
         awk "/glibc-repo/ && !r {r=NR} /^update/ && !u {u=NR} /glibc-runner/ && !g {g=NR} END {exit !(r && u && g && r < u && u < g)}" "$TEST_HOME/pkg.log" || exit 1
         PKG_FAIL_STANDARD=1 run --all --skip-ai || exit 1
-        ! run --with not-a-bundle
+        ! run --with not-a-bundle || exit 1
+        # NT/Linux: core minus [termux] starters, no default bundle; starters join their bundle.
+        # Functions, not PATH stubs: install.sh puts Termux bin first on PATH.
+        mkdir -p "$TEST_HOME/nt"
+        apt-get() { echo "$*" >> "$TEST_HOME/apt.log"; }
+        apt-cache() { return 0; }
+        sudo() { shift; "$@"; }
+        export -f apt-get apt-cache sudo
+        nt() { HOME="$TEST_HOME/nt" TER_PLATFORM=nt TER_SKIP_AGY=1 TER_SKIP_MOTD=1 TER_SKIP_RELOAD=1 TER_SKIP_HOOK=1 bash "$TEST_REPO/install.sh" "$@" >/dev/null 2>&1; }
+        nt || exit 1
+        grep -qw rsync "$TEST_HOME/apt.log" || exit 1
+        ! grep -qw -e neovim -e ripgrep -e termux-api "$TEST_HOME/apt.log" || exit 1
+        : > "$TEST_HOME/apt.log"
+        nt --with standard || exit 1
+        grep -qw neovim "$TEST_HOME/apt.log" && grep -qw ripgrep "$TEST_HOME/apt.log"
     '; then
         echo "  [ ok ] package tiers and bundle selection"
     else

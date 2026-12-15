@@ -3,7 +3,9 @@
 # Every TER-made command ships in core, so this list holds what those commands
 # need, even indirectly. A failure here stops the install.
 # General tools live in packages/<bundle>.txt:
-#   standard (default), ai, android, network, dev, media-ml
+#   standard (default on Termux), ai, android, network, dev, media-ml
+# A `[termux]` tag in a line's comment installs it on Termux only. NT and
+# plain Linux start as full distributions and get those from the bundles.
 # `ter snapshot` dumps everything installed to device.lock for diagnostics.
 
 # ── Shell + version control + identity ──
@@ -66,19 +68,19 @@ ncurses-utils       # tput, clear
 less
 which
 
-# ── Starter utilities from each bundle (light, no background services) ──
-ripgrep             # standard
-htop                # standard
-unzip               # standard
-socat               # network
-mosh                # network
-autossh             # network
-make                # dev
-patchelf            # dev
-proot-distro        # dev: run glibc apps (e.g. Google Cloud CLI)
-llama-cpp           # media-ml: run local GGUF models
-clinfo              # media-ml: inspect GPU/OpenCL support
-opencl-vendor-driver # media-ml: lets clinfo and llama-cpp find the GPU driver
+# ── Starter utilities from each bundle (Termux only; light, no background services) ──
+ripgrep             # standard [termux]
+htop                # standard [termux]
+unzip               # standard [termux]
+socat               # network [termux]
+mosh                # network [termux]
+autossh             # network [termux]
+make                # dev [termux]
+patchelf            # dev [termux]
+proot-distro        # dev: run glibc apps (e.g. Google Cloud CLI) [termux]
+llama-cpp           # media-ml: run local GGUF models [termux]
+clinfo              # media-ml: inspect GPU/OpenCL support [termux]
+opencl-vendor-driver # media-ml: lets clinfo and llama-cpp find the GPU driver [termux]
 # ai and android have no light starter: their remaining packages pull in
 # large runtimes. Their TER tools and adb/aapt are already in core.
 
