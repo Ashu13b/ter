@@ -19,6 +19,8 @@ TER is a Termux shell environment (v1.5) that can be copied to any Android phone
 
 `install.sh` appends a loader to `.bashrc` that, in order, sources every `*.sh` (maxdepth 1, sorted) under `~/.shell.d/core/`, then `network/`, then `user/`. File ordering inside a directory is lexical — that is why files use numeric prefixes (`00-style.sh`, `01-config.sh`, `02-tmux.sh`). Anything dropped into these directories is auto-sourced; nothing imports anything explicitly.
 
+Platform-specific modules live in `platform/<termux|nt|linux>/`. `install.sh` deploys the whole `platform/` tree, and `core/zz-platform.sh` (sorted last in core) sources only `platform/$TER_PLATFORM/*.sh`, so the rc loader block never changes. `TER_PLATFORM` comes from `core/00-platform.sh`; `TER_PLATFORM_DIR` overrides the base (smoke.sh sets it to the repo). Code that only makes sense on one platform belongs there, not behind guards in `core/` or `user/`. ADB tools stay in `user/`: they work from any platform that has `adb`.
+
 ## App registration system
 
 Third-party projects register under `~/.shell.d/apps/<name>/` with a `manifest.json` (name, version, description, commands) plus any `*.sh` files (auto-sourced by `core/app-loader.sh`). `apps list` enumerates them. Two apps are registered today, and neither is deployed by this repo's installer: NEXUS (source in `~/nexus/app/`, deployed by `~/nexus/setup.sh`) and ASSISTANT (`a`, `assistant`).

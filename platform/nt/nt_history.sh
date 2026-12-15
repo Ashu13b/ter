@@ -2,8 +2,9 @@
 # NT's /etc/profile.d/20-native-terminal-history.sh appends "<rc>\t<command>"
 # to $NT_HIST from Bash's PROMPT_COMMAND, which Zsh never runs. Mirror it with
 # Zsh hooks so TER's Zsh sessions keep feeding the same file. Bash is left to NT.
+# Loaded only on NT (platform/nt/, via core/zz-platform.sh).
 
-if [ -n "${ZSH_VERSION:-}" ] && type _ter_is_nt >/dev/null 2>&1 && _ter_is_nt; then
+if [ -n "${ZSH_VERSION:-}" ]; then
     export NT_HIST="${NT_HIST:-/workspace/logs/nt_verified_history}"
 
     _ter_nt_hist_preexec() {

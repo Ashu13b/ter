@@ -17,7 +17,7 @@ fail() {
 
 check_syntax() {
     local f
-    for f in "$REPO"/install.sh "$REPO"/bootstrap.sh "$REPO"/smoke.sh "$REPO"/core/*.sh "$REPO"/network/*.sh "$REPO"/user/*.sh "$REPO"/extras/*.sh; do
+    for f in "$REPO"/install.sh "$REPO"/bootstrap.sh "$REPO"/smoke.sh "$REPO"/core/*.sh "$REPO"/network/*.sh "$REPO"/user/*.sh "$REPO"/platform/*/*.sh "$REPO"/extras/*.sh; do
         bash -n "$f" || fail "bash syntax: ${f#$REPO/}"
     done
     for f in "$REPO"/make_motd.py "$REPO"/user/*.py; do
@@ -31,7 +31,7 @@ import glob, json, os, re, sys
 repo = sys.argv[1]
 internal = {"style_header", "alias_manager_add", "alias_manager_help", "alias_manager_list", "get_lan_ip", "get_state"}
 defined = set()
-for path in sum((glob.glob(os.path.join(repo, d, "*.sh")) for d in ("core", "network", "user")), []):
+for path in sum((glob.glob(os.path.join(repo, d, "*.sh")) for d in ("core", "network", "user", "platform/*")), []):
     for line in open(path, errors="ignore"):
         if line.lstrip().startswith("#"):
             continue
@@ -471,6 +471,7 @@ run_in() {
     "$shell" --noprofile --norc 2>/dev/null -c '
         smoke_failed=0
         shopt -s expand_aliases 2>/dev/null
+        export TER_PLATFORM_DIR='"$REPO"'/platform
         for dir in core network user; do
             for f in '"$REPO"'/$dir/*.sh; do
                 [ -f "$f" ] || continue
@@ -1582,6 +1583,38 @@ print('OK')
     echo "  [ ok ] airlink suite operations"
 }
 
+# Each platform must load its own platform/<name>/ modules and nothing else.
+check_platform_modules() {
+    local p out want test_home probes="_ter_nt_hist_precmd"
+    if ! command -v zsh >/dev/null 2>&1; then
+        echo "  [skip] platform module isolation (zsh not installed)"
+        return
+    fi
+    test_home=$(mktemp -d "${TMPDIR:-/tmp}/ter-plat.XXXXXX") || { fail "could not create platform test home"; return; }
+    for p in termux nt linux; do
+        case "$p" in
+            termux) want="" ;;
+            nt)     want="_ter_nt_hist_precmd" ;;
+            linux)  want="" ;;
+        esac
+        out=$(HOME="$test_home" TER_PLATFORM="$p" TER_PLATFORM_DIR="$REPO/platform" zsh -f -c '
+            for dir in core network user; do
+                for f in "$1"/$dir/*.sh; do source "$f" >/dev/null 2>&1; done
+            done
+            shift
+            found=""
+            for fn in "$@"; do type "$fn" >/dev/null 2>&1 && found="${found:+$found }$fn"; done
+            printf "%s\n" "$found"
+        ' _ "$REPO" $probes 2>/dev/null)
+        if [ "$out" != "$want" ]; then
+            fail "platform modules for $p: expected '$want', got '$out'"
+            rm -rf "$test_home"; return
+        fi
+    done
+    echo "  [ ok ] platform modules load only on their platform"
+    rm -rf "$test_home"
+}
+
 check_nt_platform() {
     local test_dir out
     test_dir=$(mktemp -d "${TMPDIR:-/tmp}/ter-nt.XXXXXX") || { fail "could not create nt test dir"; return; }
@@ -1621,9 +1654,9 @@ check_nt_platform() {
     fi
 
     if command -v zsh >/dev/null 2>&1; then
-        printf '%s\n' ". '$REPO/core/00-platform.sh'" ". '$REPO/core/nt_history.sh'" > "$test_dir/zdot/.zshrc"
+        printf '%s\n' ". '$REPO/core/00-platform.sh'" ". '$REPO/core/zz-platform.sh'" > "$test_dir/zdot/.zshrc"
         printf '(exit 7)\necho hi >/dev/null\nexit\n' \
-            | ZDOTDIR="$test_dir/zdot" TER_PLATFORM=nt NT_HIST="$test_dir/logs/hist" zsh -i >/dev/null 2>&1
+            | ZDOTDIR="$test_dir/zdot" TER_PLATFORM=nt TER_PLATFORM_DIR="$REPO/platform" NT_HIST="$test_dir/logs/hist" zsh -i >/dev/null 2>&1
         out=$(cat "$test_dir/logs/hist" 2>/dev/null)
         if [ "$out" != "$(printf '7\t(exit 7)\n0\techo hi >/dev/null')" ]; then
             fail "nt verified history under zsh (got: $out)"
@@ -1659,6 +1692,7 @@ check_adb_validation
 check_net_heal
 check_codext_scope
 check_tab_title
+check_platform_modules
 check_nt_platform
 check_swapacc
 check_airlink
@@ -1669,6 +1703,7 @@ if command -v zsh >/dev/null 2>&1; then
     zsh_rc=0
     zsh -f -c '
         smoke_failed=0
+        export TER_PLATFORM_DIR='"$REPO"'/platform
         for dir in core network user; do
             for f in '"$REPO"'/$dir/*.sh; do
                 [ -f "$f" ] || continue

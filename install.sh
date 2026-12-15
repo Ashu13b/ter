@@ -406,7 +406,7 @@ had_config=0
 [ -d "$HOME/.config/ter" ] && had_config=1
 
 info "Creating directory layout..."
-mkdir -p "$TARGET"/{core,network,user,apps,docs}
+mkdir -p "$TARGET"/{core,network,user,platform,apps,docs}
 _ter_is_termux && mkdir -p "$HOME/.termux"
 mkdir -p "$HOME/.local/bin"
 CONFIG_DIR="$HOME/.config/ter"
@@ -582,7 +582,7 @@ was_managed() {
 }
 
 info "Staging shell modules..."
-for dir in core network user docs; do
+for dir in core network user platform docs; do
     if [ "$TER_MODULES" = "core" ] && [ "$dir" = "network" ]; then
         continue
     fi

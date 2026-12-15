@@ -33,6 +33,9 @@ All notable changes to TER are documented here.
 - `swapacc agy n` looks for Gemini quota first and falls back to an account
   with only Claude/GPT left. `swapacc agy n claude` or `n any` (or
   `SWAPACC_ROTATE_GROUP`) changes the preference.
+- `platform/<termux|nt|linux>/` holds modules for a single platform.
+  `core/zz-platform.sh` loads only the current platform's directory, so the
+  rc loader is unchanged. NT's Zsh history hook moved to `platform/nt/`.
 
 ### Removed
 - `ter sync`, `user/opencode.sh` (use the installed `opencode` launcher),
@@ -51,7 +54,7 @@ All notable changes to TER are documented here.
   `_ter_in_ssh` check ignores that fake value, and `LC_TER_CLIENT` is now set
   even when `TER_PLATFORM` is preset.
 - Native Terminal's verified history (`$NT_HIST`) only recorded Bash commands.
-  `core/nt_history.sh` adds the same logging for Zsh.
+  `platform/nt/nt_history.sh` adds the same logging for Zsh.
 - `airlink agy` showed no usable QR: agy opened the browser on the same phone
   (it ignores `$BROWSER`, so `xdg-open` and friends are now shadowed), and the
   QR was printed mid-frame, where agy's own redraw covered it. The QR now waits

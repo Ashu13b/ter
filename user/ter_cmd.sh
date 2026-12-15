@@ -423,7 +423,7 @@ EOF
 
         if [ "$only_ai" -eq 0 ]; then
             [ "$quiet" -eq 0 ] && echo -e "\n\033[1;36m  🩺 TER Doctor — repo vs runtime check\033[0m"
-            for dir in core network user docs; do
+            for dir in core network user platform docs; do
                 [ -d "$repo/$dir" ] || continue
                 while IFS= read -r f; do
                     rel="${f#$repo/$dir/}"
@@ -439,7 +439,7 @@ EOF
                 done < <(find "$repo/$dir" -type f 2>/dev/null)
             done
             # Reverse: files in live but not in repo (excluding apps/ and ignored files)
-            for dir in core network user docs; do
+            for dir in core network user platform docs; do
                 [ -d "$live/$dir" ] || continue
                 while IFS= read -r f; do
                     rel="${f#$live/$dir/}"
@@ -637,7 +637,7 @@ EOF
         git -C "$repo" diff --quiet 2>/dev/null && dirty="clean" || dirty="dirty"
         # Drift = number of files differing between repo and runtime.
         drift=0
-        for d in core network user docs; do
+        for d in core network user platform docs; do
             [ -d "$repo/$d" ] && [ -d "$HOME/.shell.d/$d" ] || continue
             while IFS= read -r f; do
                 rel="${f#$repo/$d/}"
